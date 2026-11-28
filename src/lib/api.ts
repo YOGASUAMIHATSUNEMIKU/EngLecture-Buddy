@@ -2,7 +2,7 @@ import { CHUNK_SECONDS } from "../config";
 import { splitToWavChunks, type Chunk } from "./audio";
 import { cleanSegments } from "./clean";
 import { DEFAULT_GLOSSARY } from "./glossary";
-import type { RawSegment, Segment } from "./types";
+import type { KeyPoint, RawSegment, Segment } from "./types";
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
@@ -51,4 +51,15 @@ export async function transcribeAudio(
     onProgress(++done, chunks.length);
   }
   return cleanSegments(raw, DEFAULT_GLOSSARY);
+}
+
+const forServer = (segs: Segment[]) => segs.filter((s) => !s.unclear).map((s) => ({ start: s.start, en: s.en }));
+
+export async function askChat(question: string, segs: Segment[], accessCode: string): Promise<{ answer: string; sources: number[] }> {
+  return postJson("/api/chat", { question, segments: forServer(segs) }, accessCode);
+}
+
+export async function makeKeyPoints(segs: Segment[], accessCode: string): Promise<KeyPoint[]> {
+  const { points } = await postJson("/api/keypoints", { segments: forServer(segs) }, accessCode);
+  return points as KeyPoint[];
 }
