@@ -12,6 +12,11 @@ describe("cleanSegments", () => {
     expect(s.en).toContain("arrays are fixed");
   });
 
+  it("re-capitalizes the first letter when a leading filler is removed", () => {
+    const [s] = cleanSegments([seg("Um, hello class.")], DEFAULT_GLOSSARY);
+    expect(s.en).toBe("Hello class.");
+  });
+
   it("drops consecutive identical sentences, ignoring case and punctuation", () => {
     const out = cleanSegments([seg("Remember this.", 0), seg("remember this", 2), seg("Next topic.", 4)], DEFAULT_GLOSSARY);
     expect(out.map((s) => s.en)).toEqual(["Remember this.", "Next topic."]);

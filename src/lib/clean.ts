@@ -31,6 +31,7 @@ export function cleanSegments(raw: RawSegment[], glossary: string[]): Segment[] 
     }
     let text = r.text.replace(FILLER, "").replace(/\s+/g, " ").replace(/\s+([,.!?])/g, "$1").replace(/^[,.\s]+/, "").trim();
     for (const { re, term } of patterns) text = text.replace(re, term);
+    if (text !== r.text.trim()) text = text.charAt(0).toUpperCase() + text.slice(1);
     if (!normKey(text)) continue;
     const key = normKey(text);
     if (key === prevKey) continue;
