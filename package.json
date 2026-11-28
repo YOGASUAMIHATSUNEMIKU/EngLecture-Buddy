@@ -1,0 +1,9 @@
+{
+  "name": "englecture-buddy",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "tsx --test tests/*.test.ts tests/*.test.tsx"
+  }
+}
