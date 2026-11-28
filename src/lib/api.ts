@@ -17,6 +17,21 @@ export async function postForm(path: string, form: FormData, accessCode: string)
   return body;
 }
 
+export async function postJson(path: string, payload: unknown, accessCode: string): Promise<any> {
+  const res = await fetch(path, { method: "POST", headers: { "x-access-code": accessCode, "content-type": "application/json" }, body: JSON.stringify(payload) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(body.error ?? "Terjadi kesalahan. Coba lagi.", res.status);
+  return body;
+}
+
+export async function translateSegments(segs: Segment[], glossary: string[], accessCode: string): Promise<Segment[]> {
+  const toSend = segs.filter((s) => !s.unclear).map((s) => ({ idx: s.idx, en: s.en }));
+  if (toSend.length === 0) return segs;
+  const { translations } = (await postJson("/api/translate", { segments: toSend, glossary }, accessCode)) as { translations: { idx: number; idn: string }[] };
+  const byIdx = new Map(translations.map((t) => [t.idx, t.idn]));
+  return segs.map((s) => (s.unclear ? s : { ...s, idn: byIdx.get(s.idx) ?? null }));
+}
+
 export async function transcribeAudio(
   file: File,
   accessCode: string,
