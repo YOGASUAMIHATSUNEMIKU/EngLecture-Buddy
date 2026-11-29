@@ -1,22 +1,21 @@
 import { guardAnswer } from "./_guards";
 import { buildChatPrompt } from "./_prompts";
-import { callGemini, checkAccess, jsonResponse, type Env } from "./_shared";
-import { NOT_IN_MATERIAL } from "../../src/config";
+import { badRequest, callGemini, checkAccess, jsonResponse, readJson, type Env } from "./_shared";
+import { parseChatBody } from "./_validate";
 
 export async function onRequestPost({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const denied = checkAccess(request, env);
   if (denied) return denied;
-  const { question, segments } = (await request.json()) as { question?: string; segments?: { start: number; en: string }[] };
-  if (!question || !question.trim() || !segments?.length) return jsonResponse({ error: "Pertanyaan kosong." }, 400);
+  const body = parseChatBody(await readJson(request));
+  if (!body) return badRequest();
 
   let text: string;
   try {
-    text = await callGemini(env, buildChatPrompt(segments, question.trim()));
+    text = await callGemini(env, buildChatPrompt(body.segments, body.question));
   } catch {
     return jsonResponse({ error: "Chat gagal. Coba lagi." }, 502);
   }
   let parsed: unknown = null;
   try { parsed = JSON.parse(text); } catch { /* guard turns it into "tidak ada di materi" */ }
-  const maxSeconds = Math.max(...segments.map((s) => s.start));
-  return jsonResponse(guardAnswer(parsed, maxSeconds) ?? { answer: NOT_IN_MATERIAL, sources: [] });
+  return jsonResponse(guardAnswer(parsed, body.segments.map((s) => s.start)));
 }

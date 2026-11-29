@@ -13,21 +13,34 @@ function defaultStore(): Store | null {
   }
 }
 
-export function listNotes(store: Store | null = defaultStore()): Note[] {
+// null = stored data exists but is unreadable (callers must not overwrite it)
+function readNotes(store: Store | null): Note[] | null {
   try {
     const raw = store?.getItem(KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+export function listNotes(store: Store | null = defaultStore()): Note[] {
+  return readNotes(store) ?? [];
+}
+
+export function deleteNote(id: string, store: Store | null = defaultStore()): void {
+  const notes = readNotes(store);
+  if (!notes) return;
+  try { store?.setItem(KEY, JSON.stringify(notes.filter((n) => n.id !== id))); } catch { /* ignore */ }
 }
 
 export function saveNote(note: Note, store: Store | null = defaultStore()): { ok: true } | { ok: false; reason: string } {
   try {
     if (!store) throw new Error("no storage");
-    const others = listNotes(store).filter((n) => n.id !== note.id);
-    store.setItem(KEY, JSON.stringify([...others, note]));
+    const existing = readNotes(store);
+    if (!existing) return { ok: false, reason: "Data catatan di browser rusak, jadi catatan baru tidak disimpan agar yang lama tidak hilang. Ekspor catatan ini sebagai gantinya." };
+    store.setItem(KEY, JSON.stringify([...existing.filter((n) => n.id !== note.id), note]));
     return { ok: true };
   } catch {
     return { ok: false, reason: "Penyimpanan browser penuh atau tidak tersedia. Ekspor catatan sebagai gantinya." };

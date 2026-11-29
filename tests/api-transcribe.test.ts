@@ -30,3 +30,24 @@ describe("transcribeAudio", () => {
     );
   });
 });
+
+describe("transcribeAudio resilience (review: Important 3)", () => {
+  const ok = () => json({ segments: [{ start: 1, end: 2, text: "Hello." }] });
+
+  it("retries a failing chunk and succeeds", async () => {
+    let n = 0;
+    const { result, calls } = await withFetch(async () => (n++ === 0 ? json({ error: "Transkripsi gagal. Coba lagi." }, 502) : ok()), () => transcribeAudio(new File(["x"], "k.mp3"), "kelas-d", () => {}, async () => [chunks[0]]));
+    expect(result).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+  });
+  it("does not retry 401 or 429", async () => {
+    for (const status of [401, 429]) {
+      const run = withFetch(async () => json({ error: "x" }, status), () => transcribeAudio(new File(["x"], "k.mp3"), "c", () => {}, async () => [chunks[0]]));
+      await run.then(() => { throw new Error("should throw"); }, (e) => expect(e.status).toBe(status));
+    }
+  });
+  it("turns a network failure into an Indonesian ApiError instead of raw 'Failed to fetch'", async () => {
+    const run = withFetch(async () => { throw new TypeError("Failed to fetch"); }, () => transcribeAudio(new File(["x"], "k.mp3"), "c", () => {}, async () => [chunks[0]]));
+    await run.then(() => { throw new Error("should throw"); }, (e) => { expect(e instanceof ApiError).toBe(true); expect(e.message).toBe("Koneksi gagal. Periksa internet lalu coba lagi."); });
+  });
+});

@@ -107,6 +107,12 @@ Jika minggu 1 menunjukkan kuota/akurasi tidak memadai, beralih ke pendekatan A a
 - **Durasi:** batas 60 menit **boleh diturunkan** bila kuota gratis ketat. Aturan kerja **[Pilihanku]**: target tetap 60 menit; jika uji minggu 1 menunjukkan tidak muat, batas per unggahan turun ke 30 menit dan kuliah panjang diunggah dalam beberapa bagian.
 - **Perlindungan kuota untuk 40 orang** **[Pilihanku]**: tanpa sistem bot yang rumit. Cukup kode akses kelas (satu kata sandi bersama agar orang luar tidak ikut memakai kuota) dan batas unggahan per hari per browser. Kuota dihitung untuk 40 orang, misalnya bila tiap orang mengunggah satu kuliah per hari.
 
+## 6c. Perubahan setelah review akhir implementasi **[Pilihanku]**
+- **Batas durasi bawaan 30 menit**, bukan 60, sampai uji spike dijalankan (sesuai izin pemilik di 6b: batas boleh turun). Ditambah batas file 60 MB.
+- **Sumber chat divalidasi terhadap kalimat nyata:** menit yang dikutip harus berada dalam 2 detik dari awal kalimat transkrip, jika tidak jawaban menjadi "tidak ada di materi".
+- **Istilah tambahan dari pengguna** dan **batas unggah harian per browser (3)** diimplementasikan (sebelumnya terlewat dari rencana).
+- **Daftar "Catatan Anda"**: catatan tersimpan bisa dibuka, diekspor, dan dihapus.
+
 ## 6a. Keputusan kecil setelah pemeriksaan pembuat **[Pilihanku, semuanya]**
 - **Poin Kunci:** masuk versi 1 sebagai tombol "Buat Poin Kunci" (sesuai permintaan, bukan otomatis), dibuat hanya dari transkrip dengan aturan yang sama dengan chat, dan ikut tersimpan di catatan.
 - **Teks yang dipakai:** kolom Inggris menampilkan transkrip yang sudah dibersihkan (kata pengisi dan duplikat dihapus); teks mentah tidak disimpan. Hanya kolom Indonesia yang bisa dikoreksi pengguna. Chat memakai transkrip bersih dan koreksi pengguna.

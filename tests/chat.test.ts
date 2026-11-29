@@ -10,33 +10,41 @@ import { makeEnv, withFetch, json } from "./_helpers";
 const NOT_FOUND = { answer: "tidak ada di materi", sources: [] };
 const gemini = (text: string) => json({ candidates: [{ content: { parts: [{ text }] } }] });
 
+const STARTS = [0, 135, 600];
+
 describe("guardAnswer", () => {
   it("forces 'tidak ada di materi' when the only source is out of range", () => {
-    expect(guardAnswer({ found: true, answer: "X", sources: [9999] }, 3600)).toEqual(NOT_FOUND);
+    expect(guardAnswer({ found: true, answer: "X", sources: [9999] }, STARTS)).toEqual(NOT_FOUND);
   });
   it("forces it when found is true but there are no sources", () => {
-    expect(guardAnswer({ found: true, answer: "X", sources: [] }, 3600)).toEqual(NOT_FOUND);
+    expect(guardAnswer({ found: true, answer: "X", sources: [] }, STARTS)).toEqual(NOT_FOUND);
   });
   it("forces it when found is false", () => {
-    expect(guardAnswer({ found: false, answer: "X", sources: [10] }, 3600)).toEqual(NOT_FOUND);
+    expect(guardAnswer({ found: false, answer: "X", sources: [10] }, STARTS)).toEqual(NOT_FOUND);
   });
   it("keeps valid sources and drops out-of-range ones", () => {
-    expect(guardAnswer({ found: true, answer: "X", sources: [135, 9999] }, 3600)).toEqual({ answer: "X", sources: [135] });
+    expect(guardAnswer({ found: true, answer: "X", sources: [135, 9999] }, STARTS)).toEqual({ answer: "X", sources: [135] });
+  });
+  it("snaps a source within 2 seconds of a real sentence and dedupes", () => {
+    expect(guardAnswer({ found: true, answer: "X", sources: [136, 135] }, STARTS)).toEqual({ answer: "X", sources: [135] });
+  });
+  it("rejects an in-range minute where no sentence actually starts (review: Important 5)", () => {
+    expect(guardAnswer({ found: true, answer: "X", sources: [300] }, STARTS)).toEqual(NOT_FOUND);
   });
   it("treats garbage as not found", () => {
-    expect(guardAnswer(null, 3600)).toEqual(NOT_FOUND);
-    expect(guardAnswer("hello", 3600)).toEqual(NOT_FOUND);
-    expect(guardAnswer({ found: true, answer: 5, sources: [1] }, 3600)).toEqual(NOT_FOUND);
+    expect(guardAnswer(null, STARTS)).toEqual(NOT_FOUND);
+    expect(guardAnswer("hello", STARTS)).toEqual(NOT_FOUND);
+    expect(guardAnswer({ found: true, answer: 5, sources: [1] }, STARTS)).toEqual(NOT_FOUND);
   });
 });
 
 describe("guardKeyPoints", () => {
   it("drops points with invalid start and non-string text", () => {
-    const out = guardKeyPoints([{ text: "ok", start: 10 }, { text: "neg", start: -1 }, { text: 5, start: 3 }, { text: "far", start: 9999 }], 3600);
-    expect(out).toEqual([{ text: "ok", start: 10 }]);
+    const out = guardKeyPoints([{ text: "ok", start: 134 }, { text: "neg", start: -1 }, { text: 5, start: 3 }, { text: "far", start: 9999 }, { text: "nowhere", start: 300 }], STARTS);
+    expect(out).toEqual([{ text: "ok", start: 135 }]);
   });
   it("returns [] for non-array input", () => {
-    expect(guardKeyPoints({}, 3600)).toEqual([]);
+    expect(guardKeyPoints({}, STARTS)).toEqual([]);
   });
 });
 
@@ -86,6 +94,30 @@ describe("POST /api/chat", () => {
   it("rejects a wrong access code", async () => {
     const { result, calls } = await withFetch(async () => gemini("{}"), () => chat({ request: chatReq("Apa?", "salah"), env: makeEnv() }));
     expect(result.status).toBe(401);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("chat/keypoints request validation (review: Important 4)", () => {
+  const raw = (b: unknown) => new Request("http://x/api/chat", { method: "POST", headers: { "x-access-code": "kelas-d" }, body: typeof b === "string" ? b : JSON.stringify(b) });
+  const bad: [string, unknown][] = [
+    ["not json", "nope"],
+    ["question too long", { question: "x".repeat(501), segments: segs }],
+    ["too many segments", { question: "a", segments: Array.from({ length: 3001 }, (_, i) => ({ start: i, en: "x" })) }],
+    ["non-numeric start", { question: "a", segments: [{ start: "0", en: "x" }] }],
+    ["over-long sentence", { question: "a", segments: [{ start: 0, en: "x".repeat(1001) }] }],
+  ];
+  for (const [name, body] of bad) {
+    it(`chat rejects: ${name}`, async () => {
+      const { result, calls } = await withFetch(async () => gemini("{}"), () => chat({ request: raw(body), env: makeEnv() }));
+      expect(result.status).toBe(400);
+      expect(calls).toHaveLength(0);
+    });
+  }
+  it("keypoints rejects a non-array segments body", async () => {
+    const req = new Request("http://x/api/keypoints", { method: "POST", headers: { "x-access-code": "kelas-d" }, body: JSON.stringify({ segments: "x" }) });
+    const { result, calls } = await withFetch(async () => gemini("[]"), () => keypoints({ request: req, env: makeEnv() }));
+    expect(result.status).toBe(400);
     expect(calls).toHaveLength(0);
   });
 });

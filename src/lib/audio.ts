@@ -1,4 +1,5 @@
-import { MAX_AUDIO_SECONDS } from "../config";
+import { MAX_AUDIO_SECONDS, MAX_FILE_BYTES } from "../config";
+import { ApiError } from "./errors";
 
 export type Chunk = { blob: Blob; offset: number; duration: number };
 
@@ -33,7 +34,9 @@ export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
 
 export function validateFile(file: File, durationSeconds: number): string | null {
   if (!/\.(mp3|wav)$/i.test(file.name)) return "Format harus .mp3 atau .wav.";
-  if (durationSeconds > MAX_AUDIO_SECONDS) return "Durasi melebihi batas.";
+  if (file.size > MAX_FILE_BYTES) return "File terlalu besar (maks. 60 MB). Gunakan .mp3.";
+  if (!Number.isFinite(durationSeconds)) return "Durasi audio tidak terbaca.";
+  if (durationSeconds > MAX_AUDIO_SECONDS) return `Durasi melebihi batas ${MAX_AUDIO_SECONDS / 60} menit.`;
   return null;
 }
 
@@ -45,15 +48,22 @@ export function getDurationSeconds(file: File): Promise<number> {
     const el = new Audio();
     el.preload = "metadata";
     el.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(el.duration); };
-    el.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Audio tidak bisa dibaca.")); };
+    el.onerror = () => { URL.revokeObjectURL(url); reject(new ApiError("Audio tidak bisa dibaca. Coba file .mp3 atau .wav lain.", 0)); };
     el.src = url;
   });
 }
 
 export async function splitToWavChunks(file: File, chunkSeconds: number): Promise<Chunk[]> {
-  const ctx = new AudioContext();
-  const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
-  await ctx.close();
+  const unreadable = () => new ApiError("Audio tidak bisa dibaca atau terlalu berat untuk perangkat ini. Coba file .mp3 yang lebih pendek.", 0);
+  let decoded: AudioBuffer;
+  try {
+    // 16 kHz saat dekode: buffer hasil ±3x lebih kecil daripada 48 kHz.
+    const ctx = new AudioContext({ sampleRate: 16000 });
+    decoded = await ctx.decodeAudioData(await file.arrayBuffer());
+    await ctx.close();
+  } catch {
+    throw unreadable();
+  }
   const rate = 16000;
   const chunks: Chunk[] = [];
   for (const { offset, duration } of planChunks(decoded.duration, chunkSeconds)) {

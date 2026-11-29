@@ -7,11 +7,17 @@ export function UploadPanel(p: {
   status: string | null;
   error: string | null;
   onFile: (f: File) => void;
+  extraTerms: string;
+  onExtraTerms: (t: string) => void;
 }) {
   return (
     <section className="card" data-testid="panel-input">
       <h2>Input Audio Kuliah</h2>
       <ConsentCheck checked={p.consent} onChange={p.onConsent} />
+      <label className="terms">
+        Istilah tambahan (pisahkan dengan koma)
+        <input value={p.extraTerms} onChange={(e) => p.onExtraTerms(e.target.value)} placeholder="mis. pointer, heap" />
+      </label>
       <label className="upload">
         Upload Audio
         <input

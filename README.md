@@ -7,7 +7,7 @@ Desain: `docs/superpowers/specs/2026-11-29-englecture-buddy-design.md` · Rencan
 ## Perintah
 ```
 npm install          # pasang dependensi (butuh jaringan)
-npm test             # 73 tes (logika, fungsi server, UI di Chromium via Playwright)
+npm test             # 117 tes (logika, fungsi server, UI di Chromium via Playwright)
 npm run build        # hasil di dist/
 ```
 Catatan: build memakai esbuild (`build.mjs`) dan tes memakai runner bawaan Node lewat `tsx` dengan shim `tests/_vitest-shim.ts`, karena Vite/Vitest tidak bisa dipasang di lingkungan pembuatan. Setelah `npm install` berjalan normal, boleh diganti ke Vite/Vitest (hapus shim dan `paths` di `tsconfig.json`).
@@ -24,3 +24,11 @@ Nama model dan batas kuota Groq/Gemini tidak ditulis permanen dan belum diverifi
 - **Google Gemini API, layanan gratis:** isi yang dikirim (di sini: teks transkrip dan pertanyaan) dapat dipakai Google untuk meningkatkan produk dan modelnya, dan peninjau manusia dapat membacanya. Layanan berbayar tidak memakainya untuk itu. Ketentuan berlaku 23 Maret 2026, sumber: https://ai.google.dev/terms
 - **Groq:** secara bawaan tidak menyimpan data permintaan inferensi (termasuk audio); log sementara hingga 30 hari untuk keandalan/penyalahgunaan dapat ada, dan Zero Data Retention bisa diaktifkan di Data Controls. Halaman itu tidak menyatakan apakah Groq melatih model dari data pelanggan. Sumber: https://console.groq.com/docs/your-data
 - Teks persetujuan di `src/components/ConsentCheck.tsx` mengikuti temuan ini. Periksa ulang ketentuan sebelum rilis.
+
+## Catatan hasil review akhir (perlu diketahui sebelum rilis)
+- **Batas durasi sekarang 30 menit** (`MAX_AUDIO_SECONDS = 1800`, file maks. 60 MB), bukan 60 menit, sampai uji spike membuktikan 60 menit layak di HP kelas menengah. Browser harus mendekode seluruh file sebelum dipotong; 60 menit bisa memakan ratusan MB memori. Kuliah lebih panjang diunggah dalam beberapa bagian.
+- **Batas harian server (`DAILY_AUDIO_SECONDS_CAP`) bersifat longgar.** KV tidak atomik dan membatasi tulis per kunci, jadi penghitung bisa meleset saat banyak orang unggah bersamaan, dan bila KV error permintaan tetap dilewatkan. Batas keras sesungguhnya adalah kuota Groq. Bila batas harus tepat, ganti dengan Durable Objects atau D1.
+- **Kode akses dibandingkan dengan waktu konstan, tetapi tidak ada pembatasan percobaan.** Pakai kode acak ≥16 karakter dan pasang aturan Rate Limiting Cloudflare untuk `/api/*`.
+- **Pemakaian Gemini tidak dibatasi di server**, hanya oleh kuota tier gratis Google.
+- Batas unggah per browser (`MAX_UPLOADS_PER_DAY = 3`) hanya pelindung ringan di sisi klien dan bisa dilewati.
+- Terjemahan dikirim per 40 kalimat dari browser; bila gagal, transkrip Inggris tetap ada dan ada tombol "Coba terjemahkan lagi". Potongan audio yang gagal dicoba ulang otomatis (maks. 3 kali) untuk galat jaringan/5xx.

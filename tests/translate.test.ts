@@ -88,3 +88,44 @@ describe("translateSegments (client)", () => {
     expect(result[1].idn).toBeNull();
   });
 });
+
+describe("POST /api/translate validation (review: Important 4)", () => {
+  const raw = (b: unknown) => new Request("http://x/api/translate", { method: "POST", headers: { "x-access-code": "kelas-d" }, body: typeof b === "string" ? b : JSON.stringify(b) });
+  const ok = JSON.stringify([{ idx: 0, idn: "Halo." }]);
+  const run = (r: Request) => withFetch(async () => gemini(ok), () => onRequestPost({ request: r, env: makeEnv() }));
+
+  it("rejects more than 40 segments per request (client batches)", async () => {
+    const segs = Array.from({ length: 41 }, (_, i) => ({ idx: i, en: "x" }));
+    const { result, calls } = await run(raw({ segments: segs, glossary: [] }));
+    expect(result.status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+  it("rejects non-JSON, missing segments, non-array glossary and over-long sentences", async () => {
+    for (const b of ["not json", { glossary: [] }, { segments: [{ idx: 0, en: "x" }], glossary: "array" }, { segments: [{ idx: 0, en: "x".repeat(1001) }], glossary: [] }]) {
+      const { result, calls } = await run(raw(b));
+      expect(result.status).toBe(400);
+      expect((await result.json()).error).toBe("Permintaan tidak valid.");
+      expect(calls).toHaveLength(0);
+    }
+  });
+});
+
+describe("translateSegments batching (review: Important 3 and 4)", () => {
+  const mk = (n: number): Segment[] => Array.from({ length: n }, (_, i) => ({ idx: i, start: i, end: i + 1, en: `s${i}`, idn: null, unclear: false }));
+  const echo = async (_u: string, init: any) => { const { segments } = JSON.parse(init.body); return json({ translations: segments.map((s: any) => ({ idx: s.idx, idn: "ID:" + s.en })) }); };
+
+  it("sends 40-sentence batches in order and reports progress", async () => {
+    const progress: [number, number][] = [];
+    const { result, calls } = await withFetch(echo, () => translateSegments(mk(85), [], "kelas-d", (d, t) => progress.push([d, t])));
+    expect(calls).toHaveLength(3);
+    expect(JSON.parse(calls[2].init.body).segments).toHaveLength(5);
+    expect(progress).toEqual([[1, 3], [2, 3], [3, 3]]);
+    expect(result[84].idn).toBe("ID:s84");
+  });
+  it("only translates segments that still have no translation (retry after a failure)", async () => {
+    const segs = mk(3); segs[0].idn = "sudah";
+    const { result, calls } = await withFetch(echo, () => translateSegments(segs, [], "kelas-d"));
+    expect(JSON.parse(calls[0].init.body).segments.map((s: any) => s.idx)).toEqual([1, 2]);
+    expect(result[0].idn).toBe("sudah");
+  });
+});

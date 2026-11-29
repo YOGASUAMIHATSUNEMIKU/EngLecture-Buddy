@@ -29,7 +29,7 @@ export function TranscriptView(p: { segments: Segment[]; glossary: string[]; act
                 </>
               ) : (
                 <>
-                  <Highlight text={s.idn ?? ""} glossary={p.glossary} />{" "}
+                  {s.idn === null ? <em className="hint">belum diterjemahkan</em> : <Highlight text={s.idn} glossary={p.glossary} />}{" "}
                   <button aria-label={`Edit terjemahan ${s.idx}`} onClick={() => setEditing(s.idx)}>✎</button>
                 </>
               )}

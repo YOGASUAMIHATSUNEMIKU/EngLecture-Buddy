@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { saveNote, listNotes, exportMarkdown } from "../src/lib/storage";
+import { saveNote, listNotes, deleteNote, exportMarkdown } from "../src/lib/storage";
 import type { Note } from "../src/lib/types";
 
 const memStore = () => {
@@ -46,5 +46,22 @@ describe("storage", () => {
     expect(md).toContain("[audio tidak jelas]");
     expect(md).toContain("## Poin Kunci");
     expect(md).toContain("Array berukuran tetap");
+  });
+});
+
+describe("storage safety (review: Important 7)", () => {
+  it("refuses to overwrite corrupted stored data (would silently lose every earlier note)", () => {
+    const m = new Map<string, string>([["englecture:notes", "{bad json"]]);
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    const r = saveNote(note, store);
+    expect(r.ok).toBe(false);
+    expect(m.get("englecture:notes")).toBe("{bad json");
+  });
+  it("deleteNote removes only the chosen note", () => {
+    const store = memStore();
+    saveNote(note, store);
+    saveNote({ ...note, id: "n2", title: "Lain" }, store);
+    deleteNote("n1", store);
+    expect(listNotes(store).map((n) => n.id)).toEqual(["n2"]);
   });
 });

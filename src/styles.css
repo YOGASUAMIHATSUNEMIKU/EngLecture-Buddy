@@ -31,3 +31,5 @@ form { display: flex; gap: 8px; }
   .row { grid-template-columns: 48px 1fr; } .row > :nth-child(3) { grid-column: 2; }
   .confirm { flex-wrap: wrap; }
 }
+.terms { display: block; margin-bottom: 12px; font-size: .85rem; }
+.saved { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

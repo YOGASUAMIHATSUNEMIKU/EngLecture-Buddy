@@ -4,13 +4,16 @@ import { ChatPanel, type ChatMessage } from "./components/ChatPanel";
 import { ConfirmBar } from "./components/ConfirmBar";
 import { KeyPoints } from "./components/KeyPoints";
 import { TranscriptView } from "./components/TranscriptView";
+import { SavedNotes } from "./components/SavedNotes";
 import { UploadPanel } from "./components/UploadPanel";
 import { ApiError, askChat, makeKeyPoints, transcribeAudio, translateSegments } from "./lib/api";
 import { getDurationSeconds, validateFile } from "./lib/audio";
-import { DEFAULT_GLOSSARY } from "./lib/glossary";
-import { exportMarkdown, saveNote } from "./lib/storage";
+import { allTerms, loadExtraTerms, parseTerms, saveExtraTerms } from "./lib/glossary";
+import { canUpload, recordUpload } from "./lib/limits";
+import { deleteNote, exportMarkdown, listNotes, saveNote } from "./lib/storage";
 import type { KeyPoint, Note, Segment } from "./lib/types";
 
+const store = (): Storage | null => { try { return localStorage; } catch { return null; } };
 const CODE_KEY = "englecture:code";
 const readCode = () => { try { return sessionStorage.getItem(CODE_KEY); } catch { return null; } };
 const writeCode = (c: string | null) => { try { c ? sessionStorage.setItem(CODE_KEY, c) : sessionStorage.removeItem(CODE_KEY); } catch { /* ignore */ } };
@@ -33,6 +36,11 @@ export default function App() {
   const [kpError, setKpError] = useState<string | null>(null);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [extraText, setExtraText] = useState(() => loadExtraTerms(store()).join(", "));
+  const [translateError, setTranslateError] = useState<string | null>(null);
+  const [notes, setNotes] = useState(() => listNotes());
+  const terms = allTerms(parseTerms(extraText));
+  const onExtra = (t: string) => { setExtraText(t); saveExtraTerms(parseTerms(t), store()); };
 
   const enter = (c: string) => { writeCode(c); setCode(c); setGateError(null); };
   // A 401 sends the user back to the access-code field with the server's message.
@@ -41,22 +49,37 @@ export default function App() {
     setLocal(e instanceof Error ? e.message : "Terjadi kesalahan. Coba lagi.");
   };
 
-  const onFile = async (file: File) => {
-    setBusy(true); setUploadError(null); setStatus("Membaca audio…");
+  const translate = async (segs: Segment[]) => {
+    setBusy(true); setTranslateError(null); setStatus("Menerjemahkan…");
     try {
-      const err = validateFile(file, await getDurationSeconds(file));
-      if (err) { setUploadError(err); return; }
-      const segs = await transcribeAudio(file, code!, (d, t) => setStatus(`Memproses audio… ${d}/${t}`));
-      if (!segs.some((s) => !s.unclear)) { setUploadError("Tidak ada ucapan yang bisa dikenali. Coba audio lain."); return; }
-      setStatus("Menerjemahkan…");
-      setSegments(await translateSegments(segs, DEFAULT_GLOSSARY, code!));
-      setFileName(file.name.replace(/\.[^.]+$/, ""));
-      setMessages([]); setPoints([]); setSaveMsg(null); setSaveErr(null);
+      await translateSegments(segs, terms, code!, (d, t, current) => { setStatus(`Menerjemahkan… ${d}/${t}`); setSegments(current); });
     } catch (e) {
-      onApiError(e, setUploadError);
+      onApiError(e, setTranslateError);
     } finally {
       setBusy(false); setStatus(null);
     }
+  };
+
+  const onFile = async (file: File) => {
+    if (!canUpload(store())) { setUploadError("Batas unggah harian di browser ini sudah tercapai. Coba lagi besok."); return; }
+    setBusy(true); setUploadError(null); setStatus("Membaca audio…");
+    let segs: Segment[] | null = null;
+    try {
+      const err = validateFile(file, await getDurationSeconds(file));
+      if (err) { setUploadError(err); return; }
+      recordUpload(store());
+      segs = await transcribeAudio(file, code!, (d, t) => setStatus(`Memproses audio… ${d}/${t}`), undefined, terms);
+      if (!segs.some((s) => !s.unclear)) { setUploadError("Tidak ada ucapan yang bisa dikenali. Coba audio lain."); segs = null; return; }
+      setFileName(file.name.replace(/\.[^.]+$/, ""));
+      setMessages([]); setPoints([]); setSaveMsg(null); setSaveErr(null); setTranslateError(null);
+      setSegments(segs); // keep the paid-for English transcript even if translation fails below
+    } catch (e) {
+      onApiError(e, setUploadError);
+      segs = null;
+    } finally {
+      setBusy(false); setStatus(null);
+    }
+    if (segs) await translate(segs);
   };
 
   const jump = (sec: number) => {
@@ -85,13 +108,19 @@ export default function App() {
     const r = saveNote(note());
     setSaveMsg(r.ok ? "Catatan tersimpan" : null);
     setSaveErr(r.ok ? null : r.reason);
+    setNotes(listNotes());
   };
 
-  const exportNote = () => {
-    const url = URL.createObjectURL(new Blob([exportMarkdown(note())], { type: "text/markdown" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `${fileName}.md` });
+  const download = (n: Note) => {
+    const url = URL.createObjectURL(new Blob([exportMarkdown(n)], { type: "text/markdown" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `${n.title}.md` });
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const openNote = (n: Note) => {
+    setSegments(n.segments); setPoints(n.keyPoints); setFileName(n.title);
+    setMessages([]); setSaveMsg(null); setSaveErr(null); setTranslateError(null); setActiveIdx(null);
   };
 
   if (!code) return <main className="app"><h1>EngLecture Buddy</h1><AccessGate error={gateError} onEnter={enter} /></main>;
@@ -99,13 +128,22 @@ export default function App() {
   return (
     <main className="app">
       <header><h1>EngLecture Buddy</h1><p className="hint">1 Transkripsi › 2 Terjemahan › 3 Tanya Materi</p></header>
+      {translateError && (
+        <div className="card" role="alert">
+          <span className="error">{translateError}</span>{" "}
+          <button disabled={busy} onClick={() => translate(segments!)}>Coba terjemahkan lagi</button>
+        </div>
+      )}
       <div className="grid">
-        <UploadPanel consent={consent} onConsent={setConsent} busy={busy} status={status} error={uploadError} onFile={onFile} />
+        <div className="side">
+          <UploadPanel consent={consent} onConsent={setConsent} busy={busy} status={status} error={uploadError} onFile={onFile} extraTerms={extraText} onExtraTerms={onExtra} />
+          <SavedNotes notes={notes} onOpen={openNote} onExport={download} onDelete={(id) => { deleteNote(id); setNotes(listNotes()); }} />
+        </div>
         {segments && (
           <>
             <TranscriptView
               segments={segments}
-              glossary={DEFAULT_GLOSSARY}
+              glossary={terms}
               activeIdx={activeIdx}
               onEdit={(idx, text) => setSegments((s) => s!.map((x) => (x.idx === idx ? { ...x, idn: text } : x)))}
             />
@@ -117,7 +155,7 @@ export default function App() {
         )}
       </div>
       {segments && (
-        <ConfirmBar message={saveMsg} error={saveErr} onConfirm={confirm} onExport={exportNote} onCancel={() => { setSegments(null); setMessages([]); setPoints([]); }} />
+        <ConfirmBar message={saveMsg} error={saveErr} onConfirm={confirm} onExport={() => download(note())} onCancel={() => { setSegments(null); setMessages([]); setPoints([]); }} />
       )}
     </main>
   );
