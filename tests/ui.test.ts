@@ -68,6 +68,14 @@ describe("UI", () => {
     await page.close();
   });
 
+  it("consent text honestly discloses third-party processing, Google's possible reuse and human review", async () => {
+    const page = await open();
+    await login(page);
+    const text = (await page.locator("label.consent").innerText()).toLowerCase();
+    for (const must of ["groq", "google", "meningkatkan", "peninjau manusia", "tidak menyimpan audio"]) assert.ok(text.includes(must), `consent text should mention "${must}"`);
+    await page.close();
+  });
+
   it("a 401 shows 'Kode akses salah.' and returns to the access code field", async () => {
     const page = await open({ transcribe: () => j({ error: "Kode akses salah." }, 401) });
     await login(page, "salah");

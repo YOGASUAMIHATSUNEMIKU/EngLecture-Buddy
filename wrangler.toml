@@ -1,0 +1,14 @@
+name = "englecture-buddy"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+
+# Buat namespace dulu:  npx wrangler kv namespace create BUDGET
+# lalu tempel id yang dihasilkan di bawah ini.
+[[kv_namespaces]]
+binding = "BUDGET"
+id = "GANTI_DENGAN_ID_KV"
+
+# Rahasia (jangan ditulis di sini), atur lewat dashboard Cloudflare Pages atau `npx wrangler pages secret put NAMA`:
+#   GROQ_API_KEY, GEMINI_API_KEY, ACCESS_CODE
+# Variabel biasa (boleh di dashboard):
+#   GROQ_MODEL, GEMINI_MODEL, DAILY_AUDIO_SECONDS_CAP
