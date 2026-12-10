@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { transcribeAudio, ApiError } from "../src/lib/api";
+import { transcribeAudio, ApiError, type TranscribeState } from "../src/lib/api";
 import { withFetch, json } from "./_helpers";
 
 const chunks = [
@@ -49,5 +49,41 @@ describe("transcribeAudio resilience (review: Important 3)", () => {
   it("turns a network failure into an Indonesian ApiError instead of raw 'Failed to fetch'", async () => {
     const run = withFetch(async () => { throw new TypeError("Failed to fetch"); }, () => transcribeAudio(new File(["x"], "k.mp3"), "c", () => {}, async () => [chunks[0]]));
     await run.then(() => { throw new Error("should throw"); }, (e) => { expect(e instanceof ApiError).toBe(true); expect(e.message).toBe("Koneksi gagal. Periksa internet lalu coba lagi."); });
+  });
+});
+
+describe("transcribeAudio resume", () => {
+  const three = [
+    { blob: new Blob(["a"]), offset: 0, duration: 300 },
+    { blob: new Blob(["b"]), offset: 300, duration: 300 },
+    { blob: new Blob(["c"]), offset: 600, duration: 50 },
+  ];
+  const split3 = async () => three;
+  const seg = (n: number) => json({ segments: [{ start: n * 300 + 1, end: n * 300 + 2, text: `Part ${n}.` }] });
+  const file = () => new File(["x"], "k.mp3");
+
+  it("keeps the finished chunks when a later one fails, then continues from there without redoing them", async () => {
+    const state: TranscribeState = { raw: [], done: 0, total: 0 };
+    let n = 0;
+    await withFetch(async () => (n++ === 1 ? json({ error: "Format ditolak" }, 400) : seg(n - 1)), () => transcribeAudio(file(), "c", () => {}, split3, [], state)).then(
+      () => { throw new Error("should have failed"); },
+      (e) => expect(e instanceof ApiError).toBe(true),
+    );
+    expect(state.done).toBe(1);
+    expect(state.total).toBe(3);
+    expect(state.raw).toHaveLength(1);
+
+    const progress: [number, number][] = [];
+    let m = 1;
+    const { result, calls } = await withFetch(async () => seg(m++), () => transcribeAudio(file(), "c", (d, t) => progress.push([d, t]), split3, [], state));
+    expect(calls).toHaveLength(2);
+    expect(progress).toEqual([[2, 3], [3, 3]]);
+    expect(result.map((s) => s.en)).toEqual(["Part 0.", "Part 1.", "Part 2."]);
+    expect(state.done).toBe(3);
+  });
+  it("a fresh state behaves as before (all chunks sent)", async () => {
+    let m = 0;
+    const { calls } = await withFetch(async () => seg(m++), () => transcribeAudio(file(), "c", () => {}, split3, []));
+    expect(calls).toHaveLength(3);
   });
 });

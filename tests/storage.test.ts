@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { saveNote, listNotes, deleteNote, exportMarkdown } from "../src/lib/storage";
+import { saveNote, listNotes, deleteNote, exportMarkdown, saveCardMisses } from "../src/lib/storage";
 import type { Note } from "../src/lib/types";
 
 const memStore = () => {
@@ -63,5 +63,67 @@ describe("storage safety (review: Important 7)", () => {
     saveNote({ ...note, id: "n2", title: "Lain" }, store);
     deleteNote("n1", store);
     expect(listNotes(store).map((n) => n.id)).toEqual(["n2"]);
+  });
+});
+
+describe("export of study cards", () => {
+  const withCards: Note = { ...note, cards: [{ front: "Array", back: "Struktur data berukuran tetap.", start: 135 }] };
+  it("adds a Kartu Belajar section after the key points", () => {
+    const md = exportMarkdown(withCards);
+    expect(md).toContain("## Kartu Belajar");
+    expect(md).toContain("- **Array** — Struktur data berukuran tetap. (02:15)");
+    expect(md.indexOf("## Poin Kunci") < md.indexOf("## Kartu Belajar")).toBe(true);
+  });
+  it("leaves the export unchanged for notes without cards or with an empty list", () => {
+    const base = exportMarkdown(note);
+    expect(base).not.toContain("Kartu Belajar");
+    expect(exportMarkdown({ ...note, cards: [] })).toBe(base);
+  });
+  it("saves and lists cards with the note", () => {
+    const store = memStore();
+    saveNote(withCards, store);
+    expect(listNotes(store)[0].cards).toEqual(withCards.cards);
+  });
+});
+
+describe("export of notes with damaged cards (final review)", () => {
+  it("does not throw and leaves out cards that are not well-formed", () => {
+    for (const cards of ["abc", { length: 2 }, [null], [{ front: 1 }], [{ front: "x" }]]) {
+      const md = exportMarkdown({ ...note, cards } as any);
+      expect(md).not.toContain("Kartu Belajar");
+      expect(md).not.toContain("undefined");
+    }
+  });
+  it("keeps the valid cards of a partly damaged list", () => {
+    const md = exportMarkdown({ ...note, cards: [null, { front: "Array", back: "Tetap.", start: 135 }] } as any);
+    expect(md).toContain("- **Array** — Tetap. (02:15)");
+  });
+});
+
+describe("saveCardMisses", () => {
+  const cards = [{ front: "A", back: "B", start: 135 }, { front: "C", back: "D", start: 140 }];
+  const withCards = (id: string): Note => ({ ...note, id, cards });
+  it("writes the miss counts into the stored note and leaves other notes alone", () => {
+    const store = memStore();
+    saveNote(withCards("n1"), store); saveNote(withCards("n2"), store);
+    saveCardMisses("n1", [0, 3], store);
+    const [a, b] = listNotes(store);
+    expect(a.cards).toEqual([cards[0], { ...cards[1], misses: 3 }]);
+    expect(b.cards).toEqual(cards);
+  });
+  it("does nothing for an unknown note, a note without cards or unreadable storage", () => {
+    const store = memStore();
+    saveNote(note, store);
+    saveCardMisses("zzz", [1], store);
+    saveCardMisses("n1", [1], store);
+    expect(listNotes(store)).toEqual([note]);
+    const bad = { getItem: () => "{bad", setItem: () => { throw new Error("must not write over unreadable data"); } };
+    saveCardMisses("n1", [1], bad);
+  });
+  it("never throws when storage refuses the write", () => {
+    const store = memStore();
+    saveNote(withCards("n1"), store);
+    const full = { getItem: store.getItem, setItem: () => { throw new Error("QuotaExceededError"); } };
+    saveCardMisses("n1", [1, 1], full);
   });
 });

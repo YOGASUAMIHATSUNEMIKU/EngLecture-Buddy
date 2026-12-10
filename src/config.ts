@@ -13,4 +13,14 @@ export const SNAP_SECONDS = 2;
 export const MAX_SEGMENTS = 3000;
 export const MAX_SENTENCE_CHARS = 1000;
 export const MAX_QUESTION_CHARS = 500;
+export const MAX_HISTORY_TURNS = 3;
+export const MAX_HISTORY_ANSWER_CHARS = 800;
 export const MAX_UPLOADS_PER_DAY = 3; // per browser, per hari Asia/Jakarta (spec 6b); hanya pelindung ringan
+
+// Ready-made questions shown while the chat is empty (each goes through the normal ask path).
+export const SUGGESTED_QUESTIONS = [
+  "Rangkum materi ini",
+  "Apa saja istilah pentingnya?",
+  "Jelaskan inti materi dengan bahasa sederhana",
+  "Apa kesimpulan utamanya?",
+];

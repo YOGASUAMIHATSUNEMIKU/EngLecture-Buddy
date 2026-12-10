@@ -32,8 +32,12 @@ export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
   return new Blob([buf], { type: "audio/wav" });
 }
 
+export const AUDIO_FORMAT_ERROR = "Format harus .mp3, .wav, .m4a, atau .mp4.";
+export const AUDIO_ACCEPT = ".mp3,.wav,.m4a,.mp4";
+export const isAcceptedAudio = (name: string) => /\.(mp3|wav|m4a|mp4)$/i.test(name);
+
 export function validateFile(file: File, durationSeconds: number): string | null {
-  if (!/\.(mp3|wav)$/i.test(file.name)) return "Format harus .mp3 atau .wav.";
+  if (!isAcceptedAudio(file.name)) return AUDIO_FORMAT_ERROR;
   if (file.size > MAX_FILE_BYTES) return "File terlalu besar (maks. 60 MB). Gunakan .mp3.";
   if (!Number.isFinite(durationSeconds)) return "Durasi audio tidak terbaca.";
   if (durationSeconds > MAX_AUDIO_SECONDS) return `Durasi melebihi batas ${MAX_AUDIO_SECONDS / 60} menit.`;

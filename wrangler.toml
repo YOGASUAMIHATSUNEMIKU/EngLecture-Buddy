@@ -6,7 +6,7 @@ compatibility_date = "2026-11-01"
 # lalu tempel id yang dihasilkan di bawah ini.
 [[kv_namespaces]]
 binding = "BUDGET"
-id = "GANTI_DENGAN_ID_KV"
+id = "4ca64b1e185241b1a792b293d324d148"
 
 # Rahasia (jangan ditulis di sini), atur lewat dashboard Cloudflare Pages atau `npx wrangler pages secret put NAMA`:
 #   GROQ_API_KEY, GEMINI_API_KEY, ACCESS_CODE

@@ -25,6 +25,15 @@ Nama model dan batas kuota Groq/Gemini tidak ditulis permanen dan belum diverifi
 - **Groq:** secara bawaan tidak menyimpan data permintaan inferensi (termasuk audio); log sementara hingga 30 hari untuk keandalan/penyalahgunaan dapat ada, dan Zero Data Retention bisa diaktifkan di Data Controls. Halaman itu tidak menyatakan apakah Groq melatih model dari data pelanggan. Sumber: https://console.groq.com/docs/your-data
 - Teks persetujuan di `src/components/ConsentCheck.tsx` mengikuti temuan ini. Periksa ulang ketentuan sebelum rilis.
 
+## Tampilan (diperbarui 2026-11-30)
+
+Tampilan mengikuti wireframe UTS: header dengan langkah 1-2-3, layar unggah dengan kartu "Tips Rekaman", kartu proses tiga status, transkrip dua bahasa dengan lencana menit dan kotak cari, chat "AI Tutor", dan pemutar audio. **Pemutar hanya aktif selama sesi berjalan**: rekaman diputar dari berkas di browser dan tidak pernah disimpan, jadi catatan yang dibuka dari "Catatan Anda" hanya berisi teks. Di HP, urutan halaman hasil: pemutar, transkrip, chat, lalu unggah.
+
+## Kuota dan kartu belajar (diperbarui 2026-12-02)
+
+- **Indikator kuota:** `GET /api/quota` membaca penghitung audio harian yang sama dengan pembatas server (KV `BUDGET`, hari Jakarta). Angkanya **perkiraan untuk seluruh kelas** dan tidak mencakup batas per jam Groq. Bila KV tidak terbaca, binding `BUDGET` hilang, atau `DAILY_AUDIO_SECONDS_CAP` bukan angka positif, server menjawab `{available:false}` dan indikator disembunyikan (tidak pernah angka palsu, dan unggahan tidak diblokir). Sebelum mengunggah, rekaman yang lebih panjang dari sisa kuota ditolak dengan pesan jelas.
+- **Kartu belajar:** `POST /api/cards` membuat 6-10 kartu balik dari transkrip (satu permintaan Gemini per pembuatan). `guardCards` membuang kartu tanpa depan/belakang, terlalu panjang (depan maks 120, belakang maks 300 karakter), ganda, atau yang menitnya bukan awal kalimat nyata; maksimal 10 kartu. Antrean belajar ("Sudah paham" / "Ulangi") hanya ada di memori. Kartu ikut tersimpan opsional bersama catatan (`cards` pada `Note`) dan masuk ke ekspor Markdown; status paham tidak disimpan. Catatan lama tanpa kartu atau dengan kartu rusak tetap terbuka.
+
 ## Catatan hasil review akhir (perlu diketahui sebelum rilis)
 - **Batas durasi sekarang 30 menit** (`MAX_AUDIO_SECONDS = 1800`, file maks. 60 MB), bukan 60 menit, sampai uji spike membuktikan 60 menit layak di HP kelas menengah. Browser harus mendekode seluruh file sebelum dipotong; 60 menit bisa memakan ratusan MB memori. Kuliah lebih panjang diunggah dalam beberapa bagian.
 - **Batas harian server (`DAILY_AUDIO_SECONDS_CAP`) bersifat longgar.** KV tidak atomik dan membatasi tulis per kunci, jadi penghitung bisa meleset saat banyak orang unggah bersamaan, dan bila KV error permintaan tetap dilewatkan. Batas keras sesungguhnya adalah kuota Groq. Bila batas harus tepat, ganti dengan Durable Objects atau D1.

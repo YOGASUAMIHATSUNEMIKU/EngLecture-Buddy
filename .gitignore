@@ -1,3 +1,7 @@
 .superpowers/
 node_modules/
 dist/
+.dev.vars
+.wrangler/
+test.json
+ui-test-output.txt

@@ -1,4 +1,4 @@
-import { MAX_QUESTION_CHARS, MAX_SEGMENTS, MAX_SENTENCE_CHARS, TRANSLATE_BATCH } from "../../src/config";
+import { MAX_HISTORY_ANSWER_CHARS, MAX_HISTORY_TURNS, MAX_QUESTION_CHARS, MAX_SEGMENTS, MAX_SENTENCE_CHARS, TRANSLATE_BATCH } from "../../src/config";
 
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
@@ -13,12 +13,24 @@ export function parseTimedSegments(v: unknown): { start: number; en: string }[] 
   return out;
 }
 
-export function parseChatBody(v: unknown): { question: string; segments: { start: number; en: string }[] } | null {
+// Earlier exchanges help a follow-up like "benarkah?" make sense. Anything malformed is ignored, never an error.
+function parseHistory(v: unknown): { question: string; answer: string }[] {
+  if (!Array.isArray(v)) return [];
+  const ok: { question: string; answer: string }[] = [];
+  for (const h of v) {
+    if (!obj(h) || typeof h.question !== "string" || typeof h.answer !== "string") continue;
+    const question = h.question.trim().slice(0, MAX_QUESTION_CHARS), answer = h.answer.trim().slice(0, MAX_HISTORY_ANSWER_CHARS);
+    if (question && answer) ok.push({ question, answer });
+  }
+  return ok.slice(-MAX_HISTORY_TURNS);
+}
+
+export function parseChatBody(v: unknown): { question: string; segments: { start: number; en: string }[]; history: { question: string; answer: string }[] } | null {
   if (!obj(v) || typeof v.question !== "string") return null;
   const question = v.question.trim();
   const segments = parseTimedSegments(v.segments);
   if (!question || question.length > MAX_QUESTION_CHARS || !segments) return null;
-  return { question, segments };
+  return { question, segments, history: parseHistory(v.history) };
 }
 
 export function parseTranslateBody(v: unknown): { segments: { idx: number; en: string }[]; glossary: string[] } | null {

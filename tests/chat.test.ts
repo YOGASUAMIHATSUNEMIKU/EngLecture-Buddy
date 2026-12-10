@@ -143,3 +143,49 @@ describe("client chat", () => {
     expect(result).toEqual([{ text: "p", start: 1 }]);
   });
 });
+
+describe("chat is helpful, not stingy (history and broader questions)", () => {
+  const SEGS = [{ start: 0, en: "Intro." }, { start: 135, en: "An array is fixed." }];
+  const raw = (b: unknown) => new Request("http://x/api/chat", { method: "POST", headers: { "x-access-code": "kelas-d" }, body: JSON.stringify(b) });
+  const H = (n: number) => ({ question: `Q${n}`, answer: `A${n}` });
+
+  it("the prompt lets the model summarize, list terms and explain simply, and still demands sources", () => {
+    const p = buildChatPrompt(SEGS, "Apa saja istilah teknis?");
+    for (const w of ["rangkum", "daftar istilah", "lebih sederhana", "sources", "HANYA"]) expect(p.toLowerCase()).toContain(w.toLowerCase());
+  });
+  it("the prompt carries earlier exchanges as fenced data, and omits the block when there are none", () => {
+    const withH = buildChatPrompt(SEGS, "benarkah?", [{ question: "Apa itu array?", answer: "Ukuran tetap." }]);
+    const open = withH.indexOf("<riwayat>"), close = withH.indexOf("</riwayat>");
+    expect(open >= 0 && close > open).toBe(true);
+    expect(withH.indexOf("Apa itu array?") > open && withH.indexOf("Ukuran tetap.") < close).toBe(true);
+    expect(withH).toContain("benarkah?");
+    expect(buildChatPrompt(SEGS, "x")).not.toContain("<riwayat>");
+    expect(buildChatPrompt(SEGS, "x", [])).not.toContain("<riwayat>");
+  });
+  it("the endpoint passes the history to the model", async () => {
+    const body = { question: "benarkah?", segments: SEGS, history: [{ question: "Apa itu array?", answer: "Ukuran tetap." }] };
+    const { result, calls } = await withFetch(async () => gemini(JSON.stringify({ found: true, answer: "Benar.", sources: [135] })), () => chat({ request: raw(body), env: makeEnv() }));
+    expect(await result.json()).toEqual({ answer: "Benar.", sources: [135] });
+    expect(String(calls[0].init.body)).toContain("Apa itu array?");
+  });
+  it("keeps only the last 3 well-formed exchanges and shortens very long answers", async () => {
+    const body = { question: "lanjut", segments: SEGS, history: [H(1), { question: 5, answer: "x" }, H(2), H(3), { question: "Q4", answer: "A".repeat(5000) }, "rusak"] };
+    const { calls } = await withFetch(async () => gemini("{}"), () => chat({ request: raw(body), env: makeEnv() }));
+    const sent = String(calls[0].init.body);
+    expect(sent.includes("Q1")).toBe(false);
+    for (const q of ["Q2", "Q3", "Q4"]) expect(sent).toContain(q);
+    expect(sent.length < 20000).toBe(true);
+  });
+  it("a broken history never blocks the question", async () => {
+    for (const history of ["x", 5, {}, [null], [{ question: "", answer: "" }]]) {
+      const { result } = await withFetch(async () => gemini(JSON.stringify({ found: true, answer: "ok", sources: [135] })), () => chat({ request: raw({ question: "a", segments: SEGS, history }), env: makeEnv() }));
+      expect(result.status).toBe(200);
+    }
+  });
+  it("the client sends the history it is given", async () => {
+    let sent: any;
+    const seg = (idx: number, en: string): Segment => ({ idx, start: idx * 10, end: idx * 10 + 5, en, idn: null });
+    await withFetch(async (_u, init) => { sent = JSON.parse(init.body); return json({ answer: "a", sources: [0] }); }, () => askChat("benarkah?", [seg(0, "A.")], "kelas-d", [{ question: "Q", answer: "A" }]));
+    expect(sent.history).toEqual([{ question: "Q", answer: "A" }]);
+  });
+});

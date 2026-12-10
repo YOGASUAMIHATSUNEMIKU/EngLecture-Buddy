@@ -11,7 +11,7 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
 
   let text: string;
   try {
-    text = await callGemini(env, buildChatPrompt(body.segments, body.question));
+    text = await callGemini(env, buildChatPrompt(body.segments, body.question, body.history));
   } catch {
     return jsonResponse({ error: "Chat gagal. Coba lagi." }, 502);
   }

@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { dialogProps, useDialog } from "../lib/useDialog";
+import { PanelHead } from "./PanelHead";
 import { UNCLEAR_LABEL } from "../config";
 import { formatMinute } from "../lib/format";
+import { filterSegments } from "../lib/ui";
 import type { Segment } from "../lib/types";
 
 function Highlight({ text, glossary }: { text: string; glossary: string[] }) {
@@ -9,17 +12,25 @@ function Highlight({ text, glossary }: { text: string; glossary: string[] }) {
   return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="term">{part}</mark> : part))}</>;
 }
 
-export function TranscriptView(p: { segments: Segment[]; glossary: string[]; activeIdx: number | null; onEdit: (idx: number, text: string) => void }) {
+export function TranscriptView(p: { segments: Segment[]; glossary: string[]; activeIdx: number | null; onSeek: (sec: number) => void; onEdit: (idx: number, text: string) => void }) {
   const [editing, setEditing] = useState<number | null>(null);
+  const [query, setQuery] = useState("");
+  const shown = filterSegments(p.segments, query);
+  const [full, setFull] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useDialog(full, () => setFull(false), panelRef, toggleRef);
   return (
-    <section className="card" data-testid="panel-transcript">
-      <h2>Transkrip Dua Bahasa</h2>
+    <section className={`card${full ? " panel-full" : ""}`} data-testid="panel-transcript" ref={panelRef} {...dialogProps(full, "transcript-title")}>
+      <PanelHead id="transcript-title" name="Transkrip Dua Bahasa" full={full} toggleRef={toggleRef} onToggle={() => setFull((v) => !v)} />
       <p className="hint">Periksa terjemahan sebelum melanjutkan</p>
+      <input data-autofocus type="search" className="search" placeholder="Cari istilah teknis…" aria-label="Cari di transkrip" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="rows">
         <div className="row head"><span>Menit</span><span>Teks Inggris</span><span>Terjemahan Indonesia</span></div>
-        {p.segments.map((s) => (
+        {shown.length === 0 && <p className="hint">Tidak ada yang cocok.</p>}
+        {shown.map((s) => (
           <div key={s.idx} className="row" data-seg={s.idx} data-active={p.activeIdx === s.idx ? "true" : "false"}>
-            <span className="min">{formatMinute(s.start)}</span>
+            <button className="min" aria-label={`Putar dari menit ${formatMinute(s.start)}`} onClick={() => p.onSeek(s.start)}>[{formatMinute(s.start)}]</button>
             <span lang="en">{s.unclear ? UNCLEAR_LABEL : <Highlight text={s.en} glossary={p.glossary} />}</span>
             <span>
               {s.unclear ? UNCLEAR_LABEL : editing === s.idx ? (

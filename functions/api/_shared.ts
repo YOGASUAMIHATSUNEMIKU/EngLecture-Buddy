@@ -43,6 +43,9 @@ const readUsed = async (env: Env, key: string) => {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 };
 
+// Throws when KV fails or the binding is missing, so callers can tell "unknown" from "zero".
+export const readBudgetUsed = (env: Env, now: Date = new Date()): Promise<number> => readUsed(env, budgetKey(now));
+
 export async function consumeBudget(env: Env, seconds: number, now: Date = new Date()): Promise<boolean> {
   if (!Number.isFinite(seconds) || seconds <= 0) return false;
   try {

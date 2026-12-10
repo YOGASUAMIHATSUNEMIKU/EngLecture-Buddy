@@ -25,12 +25,16 @@ describe("encodeWav", () => {
 });
 
 describe("validateFile", () => {
+  it("accepts m4a and mp4 in any letter case", () => {
+    for (const n of ["rekaman.m4a", "zoom.mp4", "REKAMAN.M4A", "Zoom.Mp4"]) expect(validateFile(file(n), 600)).toBeNull();
+  });
   it("accepts mp3 and wav within the limit", () => {
     expect(validateFile(file("kuliah.mp3"), 600)).toBeNull();
     expect(validateFile(file("kuliah.WAV"), 600)).toBeNull();
   });
   it("rejects other formats", () => {
-    expect(validateFile(file("kuliah.m4a"), 600)).toBe("Format harus .mp3 atau .wav.");
+    expect(validateFile(file("kuliah.ogg"), 600)).toBe("Format harus .mp3, .wav, .m4a, atau .mp4.");
+    expect(validateFile(file("kuliah.mp3.exe"), 600)).toBe("Format harus .mp3, .wav, .m4a, atau .mp4.");
   });
   it("rejects audio longer than the configured limit (30 minutes until the spike is run)", () => {
     expect(validateFile(file("kuliah.mp3"), 1800)).toBeNull();

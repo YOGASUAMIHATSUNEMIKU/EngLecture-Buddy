@@ -1,6 +1,6 @@
 export function ConsentCheck({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="consent">
+    <label className="consent" data-tour="consent">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>
         Saya punya izin merekam/menggunakan audio ini. Audio dikirim ke Groq untuk diubah menjadi teks; Groq tidak menyimpan data

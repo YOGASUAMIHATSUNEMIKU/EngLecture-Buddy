@@ -3,7 +3,7 @@ import { splitToWavChunks, type Chunk } from "./audio";
 import { cleanSegments } from "./clean";
 import { ApiError } from "./errors";
 import { DEFAULT_GLOSSARY } from "./glossary";
-import type { KeyPoint, RawSegment, Segment } from "./types";
+import type { Card, KeyPoint, Quota, RawSegment, Section, Segment } from "./types";
 
 export { ApiError };
 
@@ -49,17 +49,21 @@ export async function translateSegments(
   return merge(segs, byIdx);
 }
 
+// Progress that survives a failure: pass the same object to a second call and only the missing chunks are sent.
+export type TranscribeState = { raw: RawSegment[]; done: number; total: number };
+
 export async function transcribeAudio(
   file: File,
   accessCode: string,
   onProgress: (done: number, total: number) => void,
   split: (f: File, chunkSeconds: number) => Promise<Chunk[]> = splitToWavChunks,
   glossary: string[] = DEFAULT_GLOSSARY,
+  state: TranscribeState = { raw: [], done: 0, total: 0 },
 ): Promise<Segment[]> {
   const chunks = await split(file, CHUNK_SECONDS);
-  const raw: RawSegment[] = [];
-  let done = 0;
-  for (const c of chunks) {
+  state.total = chunks.length;
+  for (let i = state.done; i < chunks.length; i++) {
+    const c = chunks[i];
     const form = new FormData();
     form.set("file", c.blob, "chunk.wav");
     form.set("offset", String(c.offset));
@@ -73,19 +77,56 @@ export async function transcribeAudio(
         if (attempt >= 2 || !retryable(e)) throw e;
       }
     }
-    raw.push(...(body.segments as RawSegment[]));
-    onProgress(++done, chunks.length);
+    state.raw.push(...(body.segments as RawSegment[]));
+    state.done = i + 1;
+    onProgress(state.done, chunks.length);
   }
-  return cleanSegments(raw, glossary);
+  return cleanSegments(state.raw, glossary);
 }
 
 const forServer = (segs: Segment[]) => segs.filter((s) => !s.unclear).map((s) => ({ start: s.start, en: s.en }));
 
-export async function askChat(question: string, segs: Segment[], accessCode: string): Promise<{ answer: string; sources: number[] }> {
-  return postJson("/api/chat", { question, segments: forServer(segs) }, accessCode);
+export async function askChat(question: string, segs: Segment[], accessCode: string, history: { question: string; answer: string }[] = []): Promise<{ answer: string; sources: number[] }> {
+  return postJson("/api/chat", { question, segments: forServer(segs), history }, accessCode);
 }
 
 export async function makeKeyPoints(segs: Segment[], accessCode: string): Promise<KeyPoint[]> {
   const { points } = await postJson("/api/keypoints", { segments: forServer(segs) }, accessCode);
   return points as KeyPoint[];
+}
+
+const validSeconds = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+
+export type CodeCheck = { status: "ok" | "wrong" | "unknown"; quota: Quota | null };
+
+// Asks /api/quota, which is behind the access code: 401 = wrong code, 200 = right code (and maybe a quota).
+// Anything unclear (network, 5xx) is "unknown" so a real student is never locked out; the server stays the judge.
+// Never throws.
+export async function checkCode(accessCode: string): Promise<CodeCheck> {
+  try {
+    const res = await fetch("/api/quota", { method: "GET", headers: { "x-access-code": accessCode } });
+    if (res.status === 401) return { status: "wrong", quota: null };
+    if (!res.ok) return { status: "unknown", quota: null };
+    let b: any = null;
+    try { b = await res.json(); } catch { /* right code, but no readable quota */ }
+    if (!b || b.available !== true || !validSeconds(b.capSeconds) || !validSeconds(b.usedSeconds) || !validSeconds(b.remainingSeconds)) return { status: "ok", quota: null };
+    return { status: "ok", quota: { capSeconds: b.capSeconds, usedSeconds: b.usedSeconds, remainingSeconds: b.remainingSeconds } };
+  } catch {
+    return { status: "unknown", quota: null };
+  }
+}
+
+// Unknown quota (null) hides the indicator and never blocks anything.
+export async function getQuota(accessCode: string): Promise<Quota | null> {
+  return (await checkCode(accessCode)).quota;
+}
+
+export async function makeCards(segs: Segment[], accessCode: string): Promise<Card[]> {
+  const { cards } = await postJson("/api/cards", { segments: forServer(segs) }, accessCode);
+  return cards as Card[];
+}
+
+export async function makeSections(segs: Segment[], accessCode: string): Promise<Section[]> {
+  const { sections } = await postJson("/api/sections", { segments: forServer(segs) }, accessCode);
+  return sections as Section[];
 }
