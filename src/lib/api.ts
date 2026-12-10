@@ -9,10 +9,16 @@ export { ApiError };
 
 const NETWORK_MESSAGE = "Koneksi gagal. Periksa internet lalu coba lagi.";
 
+const API_ORIGIN = typeof window !== "undefined" && window.location.hostname.endsWith("github.io")
+  ? "https://englecture-buddy.pages.dev"
+  : "";
+
+const apiUrl = (path: string) => `${API_ORIGIN}${path}`;
+
 async function send(path: string, init: RequestInit): Promise<any> {
   let res: Response;
   try {
-    res = await fetch(path, { method: "POST", ...init });
+    res = await fetch(apiUrl(path), { method: "POST", ...init });
   } catch {
     throw new ApiError(NETWORK_MESSAGE, 0);
   }
@@ -104,7 +110,7 @@ export type CodeCheck = { status: "ok" | "wrong" | "unknown"; quota: Quota | nul
 // Never throws.
 export async function checkCode(accessCode: string): Promise<CodeCheck> {
   try {
-    const res = await fetch("/api/quota", { method: "GET", headers: { "x-access-code": accessCode } });
+    const res = await fetch(apiUrl("/api/quota"), { method: "GET", headers: { "x-access-code": accessCode } });
     if (res.status === 401) return { status: "wrong", quota: null };
     if (!res.ok) return { status: "unknown", quota: null };
     let b: any = null;
