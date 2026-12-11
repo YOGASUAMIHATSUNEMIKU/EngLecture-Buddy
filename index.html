@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>EngLecture Buddy</title>
+    <!-- Sets the look before the first paint (no light flash on a dark device); the app keeps it up to date afterwards. -->
+    <script>
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("englecture:theme"); } catch (e) {}
+        if (t !== "light" && t !== "dark") { try { t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; } catch (e) { t = "light"; } }
+        document.documentElement.setAttribute("data-theme", t);
+      })();
+    </script>
     <link rel="stylesheet" href="./app.css" />
   </head>
   <body>

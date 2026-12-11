@@ -881,7 +881,7 @@ describe("UI cards persistence", () => {
     await page.getByText("ID:An array is fixed.").waitFor();
     await make(page);
     await page.getByText("Kartu 1 dari 3").waitFor();
-    await page.getByRole("button", { name: "Buka kuliah" }).click();
+    await page.getByRole("button", { name: "Buka lain" }).click();
     await page.getByRole("button", { name: "Buat Kartu Belajar" }).waitFor();
     assert.equal(await page.getByText(/Kartu \d+ dari/).count(), 0);
     await make(page);

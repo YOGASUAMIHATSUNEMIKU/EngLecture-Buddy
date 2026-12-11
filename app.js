@@ -30,9 +30,9 @@
     mod
   ));
 
-  // node_modules/scheduler/cjs/scheduler.development.js
+  // ../../../../../../../opt/npm-tools/node_modules/scheduler/cjs/scheduler.development.js
   var require_scheduler_development = __commonJS({
-    "node_modules/scheduler/cjs/scheduler.development.js"(exports) {
+    "../../../../../../../opt/npm-tools/node_modules/scheduler/cjs/scheduler.development.js"(exports) {
       "use strict";
       (function() {
         function performWorkUntilDeadline() {
@@ -289,9 +289,9 @@
     }
   });
 
-  // node_modules/scheduler/index.js
+  // ../../../../../../../opt/npm-tools/node_modules/scheduler/index.js
   var require_scheduler = __commonJS({
-    "node_modules/scheduler/index.js"(exports, module) {
+    "../../../../../../../opt/npm-tools/node_modules/scheduler/index.js"(exports, module) {
       "use strict";
       if (false) {
         module.exports = null;
@@ -301,9 +301,9 @@
     }
   });
 
-  // node_modules/react/cjs/react.development.js
+  // ../../../../../../../opt/npm-tools/node_modules/react/cjs/react.development.js
   var require_react_development = __commonJS({
-    "node_modules/react/cjs/react.development.js"(exports, module) {
+    "../../../../../../../opt/npm-tools/node_modules/react/cjs/react.development.js"(exports, module) {
       "use strict";
       (function() {
         function defineDeprecationWarning(methodName, info) {
@@ -1273,9 +1273,9 @@
     }
   });
 
-  // node_modules/react/index.js
+  // ../../../../../../../opt/npm-tools/node_modules/react/index.js
   var require_react = __commonJS({
-    "node_modules/react/index.js"(exports, module) {
+    "../../../../../../../opt/npm-tools/node_modules/react/index.js"(exports, module) {
       "use strict";
       if (false) {
         module.exports = null;
@@ -1285,9 +1285,9 @@
     }
   });
 
-  // node_modules/react-dom/cjs/react-dom.development.js
+  // ../../../../../../../opt/npm-tools/node_modules/react-dom/cjs/react-dom.development.js
   var require_react_dom_development = __commonJS({
-    "node_modules/react-dom/cjs/react-dom.development.js"(exports) {
+    "../../../../../../../opt/npm-tools/node_modules/react-dom/cjs/react-dom.development.js"(exports) {
       "use strict";
       (function() {
         function noop() {
@@ -1529,9 +1529,9 @@
     }
   });
 
-  // node_modules/react-dom/index.js
+  // ../../../../../../../opt/npm-tools/node_modules/react-dom/index.js
   var require_react_dom = __commonJS({
-    "node_modules/react-dom/index.js"(exports, module) {
+    "../../../../../../../opt/npm-tools/node_modules/react-dom/index.js"(exports, module) {
       "use strict";
       if (false) {
         checkDCE();
@@ -1542,9 +1542,9 @@
     }
   });
 
-  // node_modules/react-dom/cjs/react-dom-client.development.js
+  // ../../../../../../../opt/npm-tools/node_modules/react-dom/cjs/react-dom-client.development.js
   var require_react_dom_client_development = __commonJS({
-    "node_modules/react-dom/cjs/react-dom-client.development.js"(exports) {
+    "../../../../../../../opt/npm-tools/node_modules/react-dom/cjs/react-dom-client.development.js"(exports) {
       "use strict";
       (function() {
         function findHook(fiber, id) {
@@ -21441,9 +21441,9 @@
     }
   });
 
-  // node_modules/react-dom/client.js
+  // ../../../../../../../opt/npm-tools/node_modules/react-dom/client.js
   var require_client = __commonJS({
-    "node_modules/react-dom/client.js"(exports, module) {
+    "../../../../../../../opt/npm-tools/node_modules/react-dom/client.js"(exports, module) {
       "use strict";
       if (false) {
         checkDCE();
@@ -21454,9 +21454,9 @@
     }
   });
 
-  // node_modules/react/cjs/react-jsx-runtime.development.js
+  // ../../../../../../../opt/npm-tools/node_modules/react/cjs/react-jsx-runtime.development.js
   var require_react_jsx_runtime_development = __commonJS({
-    "node_modules/react/cjs/react-jsx-runtime.development.js"(exports) {
+    "../../../../../../../opt/npm-tools/node_modules/react/cjs/react-jsx-runtime.development.js"(exports) {
       "use strict";
       (function() {
         function getComponentNameFromType(type) {
@@ -21711,9 +21711,9 @@
     }
   });
 
-  // node_modules/react/jsx-runtime.js
+  // ../../../../../../../opt/npm-tools/node_modules/react/jsx-runtime.js
   var require_jsx_runtime = __commonJS({
-    "node_modules/react/jsx-runtime.js"(exports, module) {
+    "../../../../../../../opt/npm-tools/node_modules/react/jsx-runtime.js"(exports, module) {
       "use strict";
       if (false) {
         module.exports = null;
@@ -23065,7 +23065,7 @@ th{background:#e8eefc}td:first-child{white-space:nowrap;width:56px}tr{page-break
   }
 
   // src/lib/report.ts
-  var APP_BUILD = typeof __BUILD_DATE__ === "string" ? __BUILD_DATE__ : "dev";
+  var APP_BUILD = true ? "2026-12-11 11:11 UTC" : "dev";
   var PHASE = { idle: "menunggu", read: "membaca audio", transcribe: "transkripsi", translate: "terjemahan" };
   var cut = (s, n) => s.length > n ? s.slice(0, n) : s;
   function buildReport(i) {
