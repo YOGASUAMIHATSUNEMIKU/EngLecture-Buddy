@@ -35,7 +35,7 @@ export function GuideDialog(p: { open: boolean; onClose: () => void; onStartTour
         <h3>Cara memakai</h3>
         <ol>
           <li>Masukkan kode akses dari ketua kelas.</li>
-          <li>Centang izin, lalu unggah rekaman kuliah berbahasa Inggris (.mp3, .wav, .m4a, atau .mp4; dari video hanya suaranya yang dipakai). Isi "Istilah tambahan" bila ada istilah teknis yang jangan diterjemahkan.</li>
+          <li>Centang izin, lalu unggah rekaman kuliah berbahasa Inggris (.mp3, .wav, .m4a, atau .mp4; dari video hanya suaranya yang dipakai), atau tekan "Rekam Langsung" untuk merekam lewat mikrofon perangkat. Isi "Istilah tambahan" bila ada istilah teknis yang jangan diterjemahkan.</li>
           <li>Tunggu transkrip dan terjemahannya, lalu periksa. Terjemahan bisa diedit dan diputar ulang dari menit mana pun. Simpan atau ekspor catatannya.</li>
           <li>Tanyakan isi materi lewat Tanya Materi, buat Poin Kunci atau Ringkasan Per Bagian, atau latihan dengan Kartu Belajar (kartu yang sering diulang muncul lebih dulu).</li>
           <li>Simpan hasilnya sebagai catatan (Markdown), file Word, atau PDF (lewat "Simpan sebagai PDF" di dialog cetak browser).</li>

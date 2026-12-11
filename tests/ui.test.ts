@@ -20,7 +20,7 @@ before(async () => {
     res.end(readFileSync(f));
   }).listen(0);
   base = `http://127.0.0.1:${(server.address() as any).port}`;
-  browser = await chromium.launch();
+  browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 });
 after(async () => { await browser?.close(); server?.close(); });
 
@@ -73,6 +73,45 @@ async function upload(page: Page) {
 }
 
 describe("UI", () => {
+  it("records from the microphone, stops, and runs the same pipeline as an upload", async () => {
+    const page = await open();
+    await login(page);
+    assert.equal(await page.getByTestId("record-start").isDisabled(), true);
+    await page.getByLabel(/Saya punya izin merekam/).check();
+    await page.getByTestId("record-start").click();
+    await page.getByTestId("record-timer").waitFor();
+    await page.waitForFunction(() => /00:0[2-9]/.test(document.querySelector('[data-testid="record-timer"]')?.textContent ?? ""));
+    await page.getByTestId("record-pause").click();
+    assert.equal(await page.getByText("Dijeda").count(), 1);
+    await page.getByTestId("record-pause").click();
+    await page.getByTestId("record-stop").click();
+    await page.getByText("ID:An array is fixed.").waitFor();
+    assert.equal(await page.getByTestId("record-timer").count(), 0);
+    await page.close();
+  });
+
+  it("a recording stopped too early is refused with a clear message and nothing is sent", async () => {
+    const page = await open();
+    await login(page);
+    await page.getByLabel(/Saya punya izin merekam/).check();
+    await page.getByTestId("record-start").click();
+    await page.getByTestId("record-stop").click();
+    await page.getByText(/Rekaman terlalu pendek/).waitFor();
+    assert.equal((page as any).__transcribeCalls ?? 0, 0);
+    await page.close();
+  });
+
+  it("cancelling a recording discards it and returns to the start button", async () => {
+    const page = await open();
+    await login(page);
+    await page.getByLabel(/Saya punya izin merekam/).check();
+    await page.getByTestId("record-start").click();
+    await page.getByTestId("record-cancel").click();
+    await page.getByTestId("record-start").waitFor();
+    assert.equal((page as any).__transcribeCalls ?? 0, 0);
+    await page.close();
+  });
+
   it("upload stays disabled until the consent box is ticked", async () => {
     const page = await open();
     await login(page);

@@ -21727,7 +21727,7 @@
   var import_client = __toESM(require_client(), 1);
 
   // src/App.tsx
-  var import_react14 = __toESM(require_react(), 1);
+  var import_react15 = __toESM(require_react(), 1);
 
   // src/components/AudioPlayer.tsx
   var import_react = __toESM(require_react(), 1);
@@ -22151,7 +22151,7 @@
         /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("h3", { children: "Cara memakai" }),
         /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("ol", { children: [
           /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("li", { children: "Masukkan kode akses dari ketua kelas." }),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("li", { children: 'Centang izin, lalu unggah rekaman kuliah berbahasa Inggris (.mp3, .wav, .m4a, atau .mp4; dari video hanya suaranya yang dipakai). Isi "Istilah tambahan" bila ada istilah teknis yang jangan diterjemahkan.' }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("li", { children: 'Centang izin, lalu unggah rekaman kuliah berbahasa Inggris (.mp3, .wav, .m4a, atau .mp4; dari video hanya suaranya yang dipakai), atau tekan "Rekam Langsung" untuk merekam lewat mikrofon perangkat. Isi "Istilah tambahan" bila ada istilah teknis yang jangan diterjemahkan.' }),
           /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("li", { children: "Tunggu transkrip dan terjemahannya, lalu periksa. Terjemahan bisa diedit dan diputar ulang dari menit mana pun. Simpan atau ekspor catatannya." }),
           /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("li", { children: "Tanyakan isi materi lewat Tanya Materi, buat Poin Kunci atau Ringkasan Per Bagian, atau latihan dengan Kartu Belajar (kartu yang sering diulang muncul lebih dulu)." }),
           /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("li", { children: 'Simpan hasilnya sebagai catatan (Markdown), file Word, atau PDF (lewat "Simpan sebagai PDF" di dialog cetak browser).' })
@@ -22828,28 +22828,336 @@
     ] });
   }
 
-  // src/components/UploadPanel.tsx
+  // src/components/RecordPanel.tsx
+  var import_react13 = __toESM(require_react(), 1);
+
+  // src/lib/recorder.ts
+  var REC_RATE = 16e3;
+  var MIN_RECORD_SECONDS = 2;
+  var Resampler = class {
+    constructor(inRate, outRate = REC_RATE) {
+      this.inRate = inRate;
+      this.outRate = outRate;
+    }
+    inRate;
+    outRate;
+    buf = new Float32Array(0);
+    pos = 0;
+    push(frame) {
+      const merged = new Float32Array(this.buf.length + frame.length);
+      merged.set(this.buf);
+      merged.set(frame, this.buf.length);
+      const step = this.inRate / this.outRate;
+      const out = [];
+      let pos = this.pos;
+      while (pos + 1 < merged.length) {
+        const i = Math.floor(pos), f = pos - i;
+        const s = merged[i] * (1 - f) + merged[i + 1] * f;
+        out.push(Math.round(Math.max(-1, Math.min(1, s)) * 32767));
+        pos += step;
+      }
+      const drop = Math.min(Math.floor(pos), merged.length);
+      this.buf = merged.slice(drop);
+      this.pos = pos - drop;
+      return Int16Array.from(out);
+    }
+  };
+  function wavFromInt16(blocks, sampleRate = REC_RATE) {
+    const n = blocks.reduce((a, b) => a + b.length, 0);
+    const head = new ArrayBuffer(44);
+    const v = new DataView(head);
+    const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, "RIFF");
+    v.setUint32(4, 36 + n * 2, true);
+    str(8, "WAVE");
+    str(12, "fmt ");
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    str(36, "data");
+    v.setUint32(40, n * 2, true);
+    return new Blob([head, ...blocks], { type: "audio/wav" });
+  }
+  function recordFileName(now = /* @__PURE__ */ new Date()) {
+    const p = (x) => String(x).padStart(2, "0");
+    return `rekaman-${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}.wav`;
+  }
+  var RecordError = class extends Error {
+  };
+  function explainMicError(e) {
+    const name = e?.name;
+    if (e instanceof RecordError) return e.message;
+    if (name === "NotAllowedError" || name === "SecurityError") return "Izin mikrofon ditolak. Izinkan mikrofon untuk situs ini di pengaturan browser, lalu coba lagi.";
+    if (name === "NotFoundError" || name === "OverconstrainedError") return "Mikrofon tidak ditemukan. Sambungkan mikrofon atau unggah berkas rekaman.";
+    if (name === "NotReadableError") return "Mikrofon sedang dipakai aplikasi lain. Tutup aplikasi itu lalu coba lagi.";
+    return "Perekaman tidak bisa dimulai di browser ini. Unggah berkas rekaman sebagai gantinya.";
+  }
+  var WORKLET = `class P extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(4096);this.n=0}
+process(i){const c=i[0]&&i[0][0];if(!c)return true;for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===4096){this.port.postMessage(this.b.slice(0));this.n=0}}return true}}
+registerProcessor("rec-tap",P);`;
+  var Recorder = class {
+    state = "idle";
+    level = 0;
+    /** Called once when the maximum length is reached; the recording has already been stopped for the caller to collect with stop(). */
+    onLimit = null;
+    ctx = null;
+    stream = null;
+    node = null;
+    src = null;
+    rs = null;
+    blocks = [];
+    samples = 0;
+    limitHit = false;
+    get seconds() {
+      return this.samples / REC_RATE;
+    }
+    async start() {
+      if (this.state !== "idle") return;
+      if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined")
+        throw new RecordError("Browser ini belum mendukung perekaman langsung. Unggah berkas rekaman sebagai gantinya.");
+      if (!window.isSecureContext) throw new RecordError("Perekaman langsung hanya jalan di alamat https. Unggah berkas rekaman sebagai gantinya.");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+      try {
+        const ctx = new AudioContext();
+        const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+        try {
+          await ctx.audioWorklet.addModule(url);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+        const src = ctx.createMediaStreamSource(stream);
+        const node = new AudioWorkletNode(ctx, "rec-tap", { numberOfOutputs: 0 });
+        this.rs = new Resampler(ctx.sampleRate);
+        node.port.onmessage = (e) => this.onFrame(e.data);
+        src.connect(node);
+        if (ctx.state === "suspended") await ctx.resume();
+        this.ctx = ctx;
+        this.stream = stream;
+        this.src = src;
+        this.node = node;
+        this.blocks = [];
+        this.samples = 0;
+        this.limitHit = false;
+        this.level = 0;
+        this.state = "recording";
+      } catch (e) {
+        stream.getTracks().forEach((t) => t.stop());
+        throw e;
+      }
+    }
+    onFrame(frame) {
+      if (this.state !== "recording" || !this.rs) return;
+      let sum = 0;
+      for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+      this.level = Math.min(1, Math.sqrt(sum / frame.length) * 4);
+      const out = this.rs.push(frame);
+      const room = MAX_AUDIO_SECONDS * REC_RATE - this.samples;
+      const part = out.length > room ? out.subarray(0, Math.max(0, room)) : out;
+      if (part.length) {
+        this.blocks.push(part.slice());
+        this.samples += part.length;
+      }
+      if (this.samples >= MAX_AUDIO_SECONDS * REC_RATE && !this.limitHit) {
+        this.limitHit = true;
+        this.state = "paused";
+        this.onLimit?.();
+      }
+    }
+    pause() {
+      if (this.state === "recording") {
+        this.state = "paused";
+        this.level = 0;
+      }
+    }
+    resume() {
+      if (this.state === "paused" && !this.limitHit) this.state = "recording";
+    }
+    release() {
+      this.node?.port && (this.node.port.onmessage = null);
+      try {
+        this.src?.disconnect();
+        this.node?.disconnect();
+      } catch {
+      }
+      this.stream?.getTracks().forEach((t) => t.stop());
+      void this.ctx?.close().catch(() => {
+      });
+      this.ctx = null;
+      this.stream = null;
+      this.node = null;
+      this.src = null;
+      this.rs = null;
+      this.state = "idle";
+      this.level = 0;
+    }
+    /** Stops and returns the WAV, or throws RecordError when it is too short. */
+    stop() {
+      const seconds = this.seconds;
+      const blocks = this.blocks;
+      this.release();
+      this.blocks = [];
+      this.samples = 0;
+      if (seconds < MIN_RECORD_SECONDS) throw new RecordError("Rekaman terlalu pendek. Rekam minimal beberapa detik.");
+      return new File([wavFromInt16(blocks)], recordFileName(), { type: "audio/wav" });
+    }
+    cancel() {
+      this.release();
+      this.blocks = [];
+      this.samples = 0;
+    }
+  };
+
+  // src/components/RecordPanel.tsx
   var import_jsx_runtime18 = __toESM(require_jsx_runtime(), 1);
-  function UploadPanel(p) {
-    return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("section", { className: "card", "data-tour": "upload-panel", "data-testid": "panel-input", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("h2", { children: "Input Audio Kuliah" }),
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(ConsentCheck, { checked: p.consent, onChange: p.onConsent }),
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("label", { className: "terms", "data-tour": "extra-terms", children: [
-        "Istilah tambahan (pisahkan dengan koma)",
-        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("input", { value: p.extraTerms, onChange: (e) => p.onExtraTerms(e.target.value), placeholder: "mis. pointer, heap" })
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(QuotaBadge, { quota: p.quota }),
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Dropzone, { consent: p.consent, busy: p.busy, onFile: p.onFile, onError: p.onError }),
-      p.file && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "fileinfo", "data-testid": "file-info", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("strong", { children: p.file.name }),
+  function RecordPanel(p) {
+    const rec = (0, import_react13.useRef)(null);
+    const [state, setState] = (0, import_react13.useState)("idle");
+    const [seconds, setSeconds] = (0, import_react13.useState)(0);
+    const [level, setLevel] = (0, import_react13.useState)(0);
+    const [hidden, setHidden] = (0, import_react13.useState)(false);
+    const wake = (0, import_react13.useRef)(null);
+    const stopTimers = () => {
+      void wake.current?.release().catch(() => {
+      });
+      wake.current = null;
+    };
+    (0, import_react13.useEffect)(() => () => {
+      rec.current?.cancel();
+      stopTimers();
+    }, []);
+    (0, import_react13.useEffect)(() => {
+      if (state !== "recording" && state !== "paused") return;
+      const t = setInterval(() => {
+        const r = rec.current;
+        if (r) {
+          setSeconds(r.seconds);
+          setLevel(r.level);
+        }
+      }, 250);
+      const vis = () => setHidden(document.visibilityState === "hidden");
+      document.addEventListener("visibilitychange", vis);
+      return () => {
+        clearInterval(t);
+        document.removeEventListener("visibilitychange", vis);
+      };
+    }, [state]);
+    const finish = () => {
+      const r = rec.current;
+      if (!r) return;
+      try {
+        const file = r.stop();
+        stopTimers();
+        setState("idle");
+        setSeconds(0);
+        setHidden(false);
+        p.onFile(file);
+      } catch (e) {
+        stopTimers();
+        setState("idle");
+        setSeconds(0);
+        p.onError(explainMicError(e));
+      }
+    };
+    const start = async () => {
+      if (!p.consent) return p.onError("Centang kotak persetujuan dulu sebelum merekam.");
+      if (p.busy) return p.onError("Tunggu proses yang sedang berjalan selesai dulu.");
+      const r = new Recorder();
+      r.onLimit = () => finish();
+      rec.current = r;
+      setState("starting");
+      try {
+        await r.start();
+        try {
+          wake.current = await navigator.wakeLock?.request("screen");
+        } catch {
+        }
+        setSeconds(0);
+        setState("recording");
+      } catch (e) {
+        rec.current = null;
+        setState("idle");
+        p.onError(explainMicError(e));
+      }
+    };
+    const cancel = () => {
+      rec.current?.cancel();
+      rec.current = null;
+      stopTimers();
+      setState("idle");
+      setSeconds(0);
+      setHidden(false);
+    };
+    const toggle = () => {
+      const r = rec.current;
+      if (!r) return;
+      if (state === "recording") {
+        r.pause();
+        setState("paused");
+      } else {
+        r.resume();
+        setState("recording");
+      }
+    };
+    if (state === "idle" || state === "starting") {
+      return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "record", "data-testid": "record-panel", "data-tour": "record", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("button", { type: "button", className: "rec-start", "data-testid": "record-start", disabled: !p.consent || p.busy || state === "starting", title: p.consent ? void 0 : "Centang izin merekam dulu", onClick: start, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "rec-dot", "aria-hidden": "true" }),
+          state === "starting" ? "Menyalakan mikrofon\u2026" : "Rekam Langsung"
+        ] }),
         /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("span", { className: "hint", children: [
+          "Maks. ",
+          MAX_AUDIO_SECONDS / 60,
+          " menit. Biarkan tab ini terbuka dan layar menyala selama merekam."
+        ] })
+      ] });
+    }
+    return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "record live", "data-testid": "record-panel", role: "group", "aria-label": "Perekaman berjalan", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "rec-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: `rec-dot${state === "recording" ? " on" : ""}`, "aria-hidden": "true" }),
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("strong", { "data-testid": "record-timer", "aria-live": "off", children: [
+          formatMinute(seconds),
+          " / ",
+          formatMinute(MAX_AUDIO_SECONDS)
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { className: "rec-state", children: state === "recording" ? "Merekam" : "Dijeda" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("div", { className: "rec-meter", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("span", { style: { width: `${Math.round(level * 100)}%` } }) }),
+      hidden && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("p", { className: "error", role: "alert", children: "Tab ini sedang tidak terlihat. Di HP, rekaman bisa terputus saat layar mati. Kembali ke tab ini." }),
+      /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("div", { className: "rec-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("button", { type: "button", "data-testid": "record-pause", onClick: toggle, children: state === "recording" ? "Jeda" : "Lanjut" }),
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("button", { type: "button", className: "primary", "data-testid": "record-stop", onClick: finish, children: "Selesai dan Proses" }),
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("button", { type: "button", "data-testid": "record-cancel", onClick: cancel, children: "Batal" })
+      ] })
+    ] });
+  }
+
+  // src/components/UploadPanel.tsx
+  var import_jsx_runtime19 = __toESM(require_jsx_runtime(), 1);
+  function UploadPanel(p) {
+    return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("section", { className: "card", "data-tour": "upload-panel", "data-testid": "panel-input", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("h2", { children: "Input Audio Kuliah" }),
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(ConsentCheck, { checked: p.consent, onChange: p.onConsent }),
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("label", { className: "terms", "data-tour": "extra-terms", children: [
+        "Istilah tambahan (pisahkan dengan koma)",
+        /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("input", { value: p.extraTerms, onChange: (e) => p.onExtraTerms(e.target.value), placeholder: "mis. pointer, heap" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(QuotaBadge, { quota: p.quota }),
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Dropzone, { consent: p.consent, busy: p.busy, onFile: p.onFile, onError: p.onError }),
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(RecordPanel, { consent: p.consent, busy: p.busy, onFile: p.onFile, onError: p.onError }),
+      p.file && /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("div", { className: "fileinfo", "data-testid": "file-info", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("strong", { children: p.file.name }),
+        /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("span", { className: "hint", children: [
           formatSize(p.file.size),
           " \xB7 ",
           formatMinute(p.file.duration)
         ] })
       ] }),
-      p.error && /* @__PURE__ */ (0, import_jsx_runtime18.jsx)("p", { role: "alert", className: "error", children: p.error }),
-      p.resume && !p.busy && /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)("button", { className: "primary resume", disabled: !p.consent, title: p.consent ? void 0 : "Centang izin merekam dulu", onClick: p.onResume, children: [
+      p.error && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("p", { role: "alert", className: "error", children: p.error }),
+      p.resume && !p.busy && /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("button", { className: "primary resume", disabled: !p.consent, title: p.consent ? void 0 : "Centang izin merekam dulu", onClick: p.onResume, children: [
         "Lanjutkan dari potongan ",
         p.resume.done + 1,
         " dari ",
@@ -23065,7 +23373,7 @@ th{background:#e8eefc}td:first-child{white-space:nowrap;width:56px}tr{page-break
   }
 
   // src/lib/report.ts
-  var APP_BUILD = true ? "2026-12-11 11:11 UTC" : "dev";
+  var APP_BUILD = true ? "2026-12-11 11:33 UTC" : "dev";
   var PHASE = { idle: "menunggu", read: "membaca audio", transcribe: "transkripsi", translate: "terjemahan" };
   var cut = (s, n) => s.length > n ? s.slice(0, n) : s;
   function buildReport(i) {
@@ -23090,7 +23398,7 @@ ${errors.join("\n")}` : "Pesan kesalahan: tidak ada");
   }
 
   // src/lib/useTheme.ts
-  var import_react13 = __toESM(require_react(), 1);
+  var import_react14 = __toESM(require_react(), 1);
 
   // src/lib/theme.ts
   var THEME_KEY = "englecture:theme";
@@ -23125,12 +23433,12 @@ ${errors.join("\n")}` : "Pesan kesalahan: tidak ada");
     }
   };
   function useTheme() {
-    const [chosen, setChosen] = (0, import_react13.useState)(() => {
+    const [chosen, setChosen] = (0, import_react14.useState)(() => {
       const s = readTheme();
       return s === "light" || s === "dark" ? s : null;
     });
-    const [deviceDark, setDeviceDark] = (0, import_react13.useState)(() => !!query()?.matches);
-    (0, import_react13.useEffect)(() => {
+    const [deviceDark, setDeviceDark] = (0, import_react14.useState)(() => !!query()?.matches);
+    (0, import_react14.useEffect)(() => {
       const mq = query();
       if (!mq) return;
       const on = () => setDeviceDark(mq.matches);
@@ -23138,7 +23446,7 @@ ${errors.join("\n")}` : "Pesan kesalahan: tidak ada");
       return () => mq.removeEventListener("change", on);
     }, []);
     const theme = resolveTheme(chosen, deviceDark);
-    (0, import_react13.useEffect)(() => {
+    (0, import_react14.useEffect)(() => {
       document.documentElement.setAttribute("data-theme", theme);
     }, [theme]);
     const toggle = () => {
@@ -23150,64 +23458,65 @@ ${errors.join("\n")}` : "Pesan kesalahan: tidak ada");
   }
 
   // src/components/ProcessCard.tsx
-  var import_jsx_runtime19 = __toESM(require_jsx_runtime(), 1);
+  var import_jsx_runtime20 = __toESM(require_jsx_runtime(), 1);
   var ICON = { done: "\u2713", active: "\u25CF", queued: "\u25CB" };
   function ProcessCard(p) {
     const pct = p.progress && p.progress.total ? Math.round(p.progress.done / p.progress.total * 100) : null;
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("section", { className: "card process", "data-testid": "process-card", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("h2", { children: "Memproses audio\u2026" }),
-      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("div", { className: "bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct ?? void 0, children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { style: { width: `${pct ?? 8}%` } }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("ul", { className: "stages", children: processStages(p.phase).map((s) => /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)("li", { "data-stage-state": s.state, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { "aria-hidden": "true", children: ICON[s.state] }),
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("section", { className: "card process", "data-testid": "process-card", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("h2", { children: "Memproses audio\u2026" }),
+      /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("div", { className: "bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct ?? void 0, children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("span", { style: { width: `${pct ?? 8}%` } }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("ul", { className: "stages", children: processStages(p.phase).map((s) => /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("li", { "data-stage-state": s.state, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("span", { "aria-hidden": "true", children: ICON[s.state] }),
         " ",
-        /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("span", { children: s.label })
+        /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("span", { children: s.label })
       ] }, s.label)) }),
-      p.status && /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("p", { role: "status", className: "hint", children: p.status })
+      p.status && /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("p", { role: "status", className: "hint", children: p.status })
     ] });
   }
 
   // src/components/TipsCard.tsx
-  var import_jsx_runtime20 = __toESM(require_jsx_runtime(), 1);
+  var import_jsx_runtime21 = __toESM(require_jsx_runtime(), 1);
   function TipsCard() {
-    return /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("section", { className: "card tips", "data-tour": "tips", "data-testid": "tips", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("h2", { children: "Tips Rekaman" }),
-      /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("ul", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("li", { children: "Dekatkan perekam ke dosen supaya suaranya jelas." }),
-        /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)("li", { children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime21.jsxs)("section", { className: "card tips", "data-tour": "tips", "data-testid": "tips", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("h2", { children: "Tips Rekaman" }),
+      /* @__PURE__ */ (0, import_jsx_runtime21.jsxs)("ul", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("li", { children: "Dekatkan perekam ke dosen supaya suaranya jelas." }),
+        /* @__PURE__ */ (0, import_jsx_runtime21.jsxs)("li", { children: [
           "Pakai rekaman ",
-          /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("strong", { children: "tanpa musik latar" }),
+          /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("strong", { children: "tanpa musik latar" }),
           "; musik membuat transkrip bisa mengarang kalimat."
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("li", { children: 'Isi "Istilah tambahan" agar istilah teknis tidak diterjemahkan.' })
+        /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("li", { children: "Merekam langsung dari browser? Taruh perangkat dekat dosen, biarkan tab terbuka dan layar menyala." }),
+        /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("li", { children: 'Isi "Istilah tambahan" agar istilah teknis tidak diterjemahkan.' })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("p", { className: "hint", children: "Suara diproses Groq dan teks oleh Google. Rekaman tidak disimpan di server." })
+      /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("p", { className: "hint", children: "Suara diproses Groq dan teks oleh Google. Rekaman tidak disimpan di server." })
     ] });
   }
 
   // src/components/Header.tsx
-  var import_jsx_runtime21 = __toESM(require_jsx_runtime(), 1);
+  var import_jsx_runtime22 = __toESM(require_jsx_runtime(), 1);
   var STEPS2 = ["Transkripsi", "Terjemahan", "Tanya Materi"];
   function Header(p) {
-    return /* @__PURE__ */ (0, import_jsx_runtime21.jsxs)("header", { className: "topbar", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime21.jsxs)("div", { className: "brand", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime21.jsx)(Logo, { size: 44 }),
-        /* @__PURE__ */ (0, import_jsx_runtime21.jsxs)("div", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("h1", { children: "EngLecture Buddy" }),
-          /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("p", { className: "hint", children: "Pahami materi kuliah berbahasa Inggris" })
+    return /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("header", { className: "topbar", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "brand", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(Logo, { size: 44 }),
+        /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("h1", { children: "EngLecture Buddy" }),
+          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("p", { className: "hint", children: "Pahami materi kuliah berbahasa Inggris" })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime21.jsxs)("div", { className: "topbar-actions", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("ol", { className: "steps", "aria-label": "Langkah", children: STEPS2.map((label, i) => {
+      /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "topbar-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("ol", { className: "steps", "aria-label": "Langkah", children: STEPS2.map((label, i) => {
           const n = i + 1;
           const state = n < p.step ? "done" : n === p.step ? "current" : "next";
-          return /* @__PURE__ */ (0, import_jsx_runtime21.jsxs)("li", { className: `step ${state}`, "aria-current": n === p.step ? "step" : void 0, children: [
+          return /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("li", { className: `step ${state}`, "aria-current": n === p.step ? "step" : void 0, children: [
             n,
             " ",
             label
           ] }, label);
         }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime21.jsx)(ThemeToggle, { className: "guide-btn", theme: p.theme, onToggle: p.onTheme }),
-        /* @__PURE__ */ (0, import_jsx_runtime21.jsx)("button", { className: "guide-btn", onClick: p.onGuide, children: "Panduan" })
+        /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(ThemeToggle, { className: "guide-btn", theme: p.theme, onToggle: p.onTheme }),
+        /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("button", { className: "guide-btn", onClick: p.onGuide, children: "Panduan" })
       ] })
     ] });
   }
@@ -23352,7 +23661,7 @@ ${s.idn}` : ""}`
   }
 
   // src/App.tsx
-  var import_jsx_runtime22 = __toESM(require_jsx_runtime(), 1);
+  var import_jsx_runtime23 = __toESM(require_jsx_runtime(), 1);
   var store = () => {
     try {
       return localStorage;
@@ -23376,55 +23685,55 @@ ${s.idn}` : ""}`
   };
   function App() {
     const [theme, toggleTheme] = useTheme();
-    const [code, setCode] = (0, import_react14.useState)(readCode);
-    const [gateError, setGateError] = (0, import_react14.useState)(null);
-    const [gateBusy, setGateBusy] = (0, import_react14.useState)(false);
-    const [guideOpen, setGuideOpen] = (0, import_react14.useState)(false);
-    const [tourOpen, setTourOpen] = (0, import_react14.useState)(false);
-    const guideReturn = (0, import_react14.useRef)(null);
-    const quotaFor = (0, import_react14.useRef)(null);
-    const [consent, setConsent] = (0, import_react14.useState)(false);
-    const [busy, setBusy] = (0, import_react14.useState)(false);
-    const [status, setStatus] = (0, import_react14.useState)(null);
-    const [uploadError, setUploadError] = (0, import_react14.useState)(null);
-    const [fileName, setFileName] = (0, import_react14.useState)("Catatan kuliah");
-    const [segments, setSegments] = (0, import_react14.useState)(null);
-    const [activeIdx, setActiveIdx] = (0, import_react14.useState)(null);
-    const [messages, setMessages] = (0, import_react14.useState)([]);
-    const [chatBusy, setChatBusy] = (0, import_react14.useState)(false);
-    const [chatError, setChatError] = (0, import_react14.useState)(null);
-    const [points, setPoints] = (0, import_react14.useState)([]);
-    const [kpBusy, setKpBusy] = (0, import_react14.useState)(false);
-    const [kpError, setKpError] = (0, import_react14.useState)(null);
-    const [cards, setCards] = (0, import_react14.useState)(null);
-    const [cardsBusy, setCardsBusy] = (0, import_react14.useState)(false);
-    const cardsGen = (0, import_react14.useRef)(0);
-    const missesRef = (0, import_react14.useRef)([]);
-    const openId = (0, import_react14.useRef)(null);
-    const [cardsError, setCardsError] = (0, import_react14.useState)(null);
-    const [sections, setSections] = (0, import_react14.useState)(null);
-    const [secBusy, setSecBusy] = (0, import_react14.useState)(false);
-    const [secError, setSecError] = (0, import_react14.useState)(null);
-    const secGen = (0, import_react14.useRef)(0);
-    const [saveMsg, setSaveMsg] = (0, import_react14.useState)(null);
-    const [saveErr, setSaveErr] = (0, import_react14.useState)(null);
-    const [extraText, setExtraText] = (0, import_react14.useState)(() => loadExtraTerms(store()).join(", "));
-    const [translateError, setTranslateError] = (0, import_react14.useState)(null);
-    const [notes, setNotes] = (0, import_react14.useState)(() => listNotes());
-    const [progress, setProgress] = (0, import_react14.useState)(null);
-    const [fileInfo, setFileInfo] = (0, import_react14.useState)(null);
-    const [phase, setPhase] = (0, import_react14.useState)("idle");
-    const [quota, setQuota] = (0, import_react14.useState)(null);
-    const [audioUrl, setAudioUrl] = (0, import_react14.useState)(null);
-    const [seekTo, setSeekTo] = (0, import_react14.useState)(null);
-    const audioUrlRef = (0, import_react14.useRef)(null);
+    const [code, setCode] = (0, import_react15.useState)(readCode);
+    const [gateError, setGateError] = (0, import_react15.useState)(null);
+    const [gateBusy, setGateBusy] = (0, import_react15.useState)(false);
+    const [guideOpen, setGuideOpen] = (0, import_react15.useState)(false);
+    const [tourOpen, setTourOpen] = (0, import_react15.useState)(false);
+    const guideReturn = (0, import_react15.useRef)(null);
+    const quotaFor = (0, import_react15.useRef)(null);
+    const [consent, setConsent] = (0, import_react15.useState)(false);
+    const [busy, setBusy] = (0, import_react15.useState)(false);
+    const [status, setStatus] = (0, import_react15.useState)(null);
+    const [uploadError, setUploadError] = (0, import_react15.useState)(null);
+    const [fileName, setFileName] = (0, import_react15.useState)("Catatan kuliah");
+    const [segments, setSegments] = (0, import_react15.useState)(null);
+    const [activeIdx, setActiveIdx] = (0, import_react15.useState)(null);
+    const [messages, setMessages] = (0, import_react15.useState)([]);
+    const [chatBusy, setChatBusy] = (0, import_react15.useState)(false);
+    const [chatError, setChatError] = (0, import_react15.useState)(null);
+    const [points, setPoints] = (0, import_react15.useState)([]);
+    const [kpBusy, setKpBusy] = (0, import_react15.useState)(false);
+    const [kpError, setKpError] = (0, import_react15.useState)(null);
+    const [cards, setCards] = (0, import_react15.useState)(null);
+    const [cardsBusy, setCardsBusy] = (0, import_react15.useState)(false);
+    const cardsGen = (0, import_react15.useRef)(0);
+    const missesRef = (0, import_react15.useRef)([]);
+    const openId = (0, import_react15.useRef)(null);
+    const [cardsError, setCardsError] = (0, import_react15.useState)(null);
+    const [sections, setSections] = (0, import_react15.useState)(null);
+    const [secBusy, setSecBusy] = (0, import_react15.useState)(false);
+    const [secError, setSecError] = (0, import_react15.useState)(null);
+    const secGen = (0, import_react15.useRef)(0);
+    const [saveMsg, setSaveMsg] = (0, import_react15.useState)(null);
+    const [saveErr, setSaveErr] = (0, import_react15.useState)(null);
+    const [extraText, setExtraText] = (0, import_react15.useState)(() => loadExtraTerms(store()).join(", "));
+    const [translateError, setTranslateError] = (0, import_react15.useState)(null);
+    const [notes, setNotes] = (0, import_react15.useState)(() => listNotes());
+    const [progress, setProgress] = (0, import_react15.useState)(null);
+    const [fileInfo, setFileInfo] = (0, import_react15.useState)(null);
+    const [phase, setPhase] = (0, import_react15.useState)("idle");
+    const [quota, setQuota] = (0, import_react15.useState)(null);
+    const [audioUrl, setAudioUrl] = (0, import_react15.useState)(null);
+    const [seekTo, setSeekTo] = (0, import_react15.useState)(null);
+    const audioUrlRef = (0, import_react15.useRef)(null);
     const swapAudio = (next) => {
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
       audioUrlRef.current = next;
       setAudioUrl(next);
       setSeekTo(null);
     };
-    (0, import_react14.useEffect)(() => {
+    (0, import_react15.useEffect)(() => {
       const stop = (e) => e.preventDefault();
       window.addEventListener("dragover", stop);
       window.addEventListener("drop", stop);
@@ -23433,13 +23742,13 @@ ${s.idn}` : ""}`
         window.removeEventListener("drop", stop);
       };
     }, []);
-    (0, import_react14.useEffect)(() => () => {
+    (0, import_react15.useEffect)(() => () => {
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
     }, []);
     const refreshQuota = async () => {
       if (code) setQuota(await getQuota(code));
     };
-    (0, import_react14.useEffect)(() => {
+    (0, import_react15.useEffect)(() => {
       if (!code) {
         setQuota(null);
         quotaFor.current = null;
@@ -23507,8 +23816,8 @@ ${s.idn}` : ""}`
         setPhase("idle");
       }
     };
-    const resumeRef = (0, import_react14.useRef)(null);
-    const [resumeInfo, setResumeInfo] = (0, import_react14.useState)(null);
+    const resumeRef = (0, import_react15.useRef)(null);
+    const [resumeInfo, setResumeInfo] = (0, import_react15.useState)(null);
     const forgetResume = () => {
       resumeRef.current = null;
       setResumeInfo(null);
@@ -23590,7 +23899,7 @@ ${s.idn}` : ""}`
       const r = resumeRef.current;
       if (r && consent) void run(r.file, r.state, true);
     };
-    const [backupMsg, setBackupMsg] = (0, import_react14.useState)(null);
+    const [backupMsg, setBackupMsg] = (0, import_react15.useState)(null);
     const backup = () => {
       const url = URL.createObjectURL(new Blob([buildBackup(listNotes())], { type: "application/json" }));
       const a = Object.assign(document.createElement("a"), { href: url, download: backupFileName() });
@@ -23752,7 +24061,7 @@ ${s.idn}` : ""}`
       setGuideOpen(true);
     };
     const reportText = () => buildReport({ version: APP_BUILD, now: /* @__PURE__ */ new Date(), userAgent: navigator.userAgent, width: window.innerWidth, height: window.innerHeight, phase, errors: [gateError, uploadError, translateError, chatError, kpError, cardsError, secError], quota });
-    const tourSteps = (0, import_react14.useMemo)(() => {
+    const tourSteps = (0, import_react15.useMemo)(() => {
       if (!code) return [
         { target: "[data-tour='access-code']", title: "Masukkan kode akses", text: "Ketikan kode kelas yang diberikan ketua atau dosen pada kolom ini." },
         { target: "[data-tour='login-button']", title: "Masuk ke aplikasi", text: "Tekan Masuk. Setelah kode diterima, layar unggahan akan terbuka." },
@@ -23775,24 +24084,24 @@ ${s.idn}` : ""}`
         { target: ".confirm", title: "Simpan hasil", text: "Jika hasil sudah sesuai, konfirmasi untuk menyimpan catatan atau ekspor sebagai Markdown, Word, atau PDF." }
       ];
     }, [code, segments]);
-    const guide = /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(GuideDialog, { open: guideOpen, onClose: () => setGuideOpen(false), onStartTour: startTour, returnFocusRef: guideReturn, onReport: reportText });
-    const tour = /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(TourOverlay, { open: tourOpen, steps: tourSteps, onClose: () => setTourOpen(false), onFullGuide: openFullGuide });
-    if (!code) return /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)(import_jsx_runtime22.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(AccessGate, { error: gateError, busy: gateBusy, onEnter: enter, onGuide: openFullGuide, theme, onTheme: toggleTheme }),
+    const guide = /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(GuideDialog, { open: guideOpen, onClose: () => setGuideOpen(false), onStartTour: startTour, returnFocusRef: guideReturn, onReport: reportText });
+    const tour = /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(TourOverlay, { open: tourOpen, steps: tourSteps, onClose: () => setTourOpen(false), onFullGuide: openFullGuide });
+    if (!code) return /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)(import_jsx_runtime23.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(AccessGate, { error: gateError, busy: gateBusy, onEnter: enter, onGuide: openFullGuide, theme, onTheme: toggleTheme }),
       guide,
       tour
     ] });
-    return /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("main", { className: "app", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(Header, { step: currentStep(phase, segments), onGuide: openGuide, theme, onTheme: toggleTheme }),
-      translateError && /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "card", role: "alert", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("span", { className: "error", children: translateError }),
+    return /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("main", { className: "app", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(Header, { step: currentStep(phase, segments), onGuide: openGuide, theme, onTheme: toggleTheme }),
+      translateError && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { className: "card", role: "alert", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("span", { className: "error", children: translateError }),
         " ",
-        /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("button", { disabled: busy, onClick: () => translate(segments), children: "Coba terjemahkan lagi" })
+        /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("button", { disabled: busy, onClick: () => translate(segments), children: "Coba terjemahkan lagi" })
       ] }),
-      segments && /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("section", { className: "card session", "data-testid": "session-card", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("h2", { children: fileName }),
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("p", { className: "hint", children: [
+      segments && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("section", { className: "card session", "data-testid": "session-card", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("h2", { children: fileName }),
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("p", { className: "hint", children: [
             "Durasi ",
             formatMinute(segments.length ? segments[segments.length - 1].end : 0),
             " \xB7 ",
@@ -23800,31 +24109,31 @@ ${s.idn}` : ""}`
             " segmen"
           ] })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "session-actions", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("button", { onClick: () => download(note(), sections), children: "Ekspor Catatan" }),
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("button", { onClick: () => downloadWord(note(), sections), children: "Simpan sebagai Word" }),
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("button", { onClick: () => printPdf(note(), sections), children: "Simpan sebagai PDF" })
+        /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { className: "session-actions", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("button", { onClick: () => download(note(), sections), children: "Ekspor Catatan" }),
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("button", { onClick: () => downloadWord(note(), sections), children: "Simpan sebagai Word" }),
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("button", { onClick: () => printPdf(note(), sections), children: "Simpan sebagai PDF" })
         ] })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: segments ? "grid" : "grid landing", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "side", children: [
-          segments && (audioUrl ? /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(AudioPlayer, { src: audioUrl, seekTo, onTime: (sec) => setActiveIdx(activeSegmentIdx(segments, sec)) }, audioUrl) : /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("section", { className: "card player-note", children: /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("p", { className: "hint", children: "Audio tidak tersimpan; hanya teks." }) })),
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(UploadPanel, { consent, onConsent: setConsent, busy, status: null, error: uploadError, onFile, onError: setUploadError, file: fileInfo, extraTerms: extraText, onExtraTerms: onExtra, quota, resume: resumeInfo, onResume: resume }),
-          busy && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(ProcessCard, { phase, progress, status }),
-          segments && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(SavedNotes, { notes, onOpen: openNote, onExport: (n) => download(n), onDelete: (id) => {
+      /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { className: segments ? "grid" : "grid landing", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { className: "side", children: [
+          segments && (audioUrl ? /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(AudioPlayer, { src: audioUrl, seekTo, onTime: (sec) => setActiveIdx(activeSegmentIdx(segments, sec)) }, audioUrl) : /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("section", { className: "card player-note", children: /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("p", { className: "hint", children: "Audio tidak tersimpan; hanya teks." }) })),
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(UploadPanel, { consent, onConsent: setConsent, busy, status: null, error: uploadError, onFile, onError: setUploadError, file: fileInfo, extraTerms: extraText, onExtraTerms: onExtra, quota, resume: resumeInfo, onResume: resume }),
+          busy && /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(ProcessCard, { phase, progress, status }),
+          segments && /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(SavedNotes, { notes, onOpen: openNote, onExport: (n) => download(n), onDelete: (id) => {
             deleteNote(id);
             setNotes(listNotes());
           }, onBackup: backup, onRestore: restore, message: backupMsg })
         ] }),
-        !segments && /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "side", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(TipsCard, {}),
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(SavedNotes, { notes, onOpen: openNote, onExport: (n) => download(n), onDelete: (id) => {
+        !segments && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { className: "side", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(TipsCard, {}),
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(SavedNotes, { notes, onOpen: openNote, onExport: (n) => download(n), onDelete: (id) => {
             deleteNote(id);
             setNotes(listNotes());
           }, onBackup: backup, onRestore: restore, message: backupMsg })
         ] }),
-        segments && /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)(import_jsx_runtime22.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(
+        segments && /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)(import_jsx_runtime23.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(
             TranscriptView,
             {
               segments,
@@ -23834,15 +24143,15 @@ ${s.idn}` : ""}`
               onEdit: (idx, text) => setSegments((s) => s.map((x) => x.idx === idx ? { ...x, idn: text } : x))
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "side", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(ChatPanel, { messages, busy: chatBusy, error: chatError, onAsk: ask, onJump: jump }),
-            /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(SectionsPanel, { sections, busy: secBusy, error: secError, onMake: makeSectionsFor, onJump: jump }),
-            /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(KeyPoints, { points, busy: kpBusy, error: kpError, onMake: makePoints, onJump: jump }),
-            /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(CardsPanel, { cards, busy: cardsBusy, error: cardsError, onMake: makeCardsFor, onJump: jump, onMisses })
+          /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("div", { className: "side", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(ChatPanel, { messages, busy: chatBusy, error: chatError, onAsk: ask, onJump: jump }),
+            /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(SectionsPanel, { sections, busy: secBusy, error: secError, onMake: makeSectionsFor, onJump: jump }),
+            /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(KeyPoints, { points, busy: kpBusy, error: kpError, onMake: makePoints, onJump: jump }),
+            /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(CardsPanel, { cards, busy: cardsBusy, error: cardsError, onMake: makeCardsFor, onJump: jump, onMisses })
           ] })
         ] })
       ] }),
-      segments && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(ConfirmBar, { message: saveMsg, error: saveErr, onConfirm: confirm, onExport: () => download(note(), sections), onCancel: () => {
+      segments && /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(ConfirmBar, { message: saveMsg, error: saveErr, onConfirm: confirm, onExport: () => download(note(), sections), onCancel: () => {
         forgetResume();
         setSegments(null);
         setMessages([]);
@@ -23851,15 +24160,15 @@ ${s.idn}` : ""}`
         resetSections();
         swapAudio(null);
       } }),
-      /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("footer", { className: "footer hint", children: "Suara diproses Groq, teks oleh Google. Rekaman tidak disimpan di server." }),
+      /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("footer", { className: "footer hint", children: "Suara diproses Groq, teks oleh Google. Rekaman tidak disimpan di server." }),
       guide,
       tour
     ] });
   }
 
   // src/main.tsx
-  var import_jsx_runtime23 = __toESM(require_jsx_runtime(), 1);
-  (0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime23.jsx)(App, {}));
+  var import_jsx_runtime24 = __toESM(require_jsx_runtime(), 1);
+  (0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime24.jsx)(App, {}));
 })();
 /*! Bundled license information:
 
