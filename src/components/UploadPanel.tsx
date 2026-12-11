@@ -4,6 +4,7 @@ import { formatMinute } from "../lib/format";
 import { formatSize } from "../lib/ui";
 import type { Quota } from "../lib/types";
 import { QuotaBadge } from "./QuotaBadge";
+import { RecordPanel } from "./RecordPanel";
 
 export function UploadPanel(p: {
   consent: boolean;
@@ -30,6 +31,7 @@ export function UploadPanel(p: {
       </label>
       <QuotaBadge quota={p.quota} />
       <Dropzone consent={p.consent} busy={p.busy} onFile={p.onFile} onError={p.onError} />
+      <RecordPanel consent={p.consent} busy={p.busy} onFile={p.onFile} onError={p.onError} />
       {p.file && (
         <div className="fileinfo" data-testid="file-info">
           <strong>{p.file.name}</strong>
