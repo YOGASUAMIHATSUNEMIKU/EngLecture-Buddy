@@ -41,3 +41,4 @@ Tampilan mengikuti wireframe UTS: header dengan langkah 1-2-3, layar unggah deng
 - **Pemakaian Gemini tidak dibatasi di server**, hanya oleh kuota tier gratis Google.
 - Batas unggah per browser (`MAX_UPLOADS_PER_DAY = 3`) hanya pelindung ringan di sisi klien dan bisa dilewati.
 - Terjemahan dikirim per 40 kalimat dari browser; bila gagal, transkrip Inggris tetap ada dan ada tombol "Coba terjemahkan lagi". Potongan audio yang gagal dicoba ulang otomatis (maks. 3 kali) untuk galat jaringan/5xx.
+- batas
