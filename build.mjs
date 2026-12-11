@@ -15,6 +15,8 @@ export async function buildApp(outdir = "dist") {
     minify: false,
     sourcemap: false,
     logLevel: "warning",
+    // Shown in "Salin info masalah" so the owner can tell which deploy a student is on.
+    define: { __BUILD_DATE__: JSON.stringify(`${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`) },
   });
   copyFileSync("index.html", `${outdir}/index.html`);
 }
