@@ -7,10 +7,18 @@ Desain: `docs/superpowers/specs/2026-11-29-englecture-buddy-design.md` · Rencan
 ## Perintah
 ```
 npm install          # pasang dependensi (butuh jaringan)
-npm test             # 117 tes (logika, fungsi server, UI di Chromium via Playwright)
+npm test             # seluruh tes (logika, fungsi server, UI di Chromium via Playwright)
 npm run build        # hasil di dist/
 ```
 Catatan: build memakai esbuild (`build.mjs`) dan tes memakai runner bawaan Node lewat `tsx` dengan shim `tests/_vitest-shim.ts`, karena Vite/Vitest tidak bisa dipasang di lingkungan pembuatan. Setelah `npm install` berjalan normal, boleh diganti ke Vite/Vitest (hapus shim dan `paths` di `tsconfig.json`).
+
+## Cara melanjutkan proyek (tim)
+Aturan lengkap ada di `AGENTS.md` (juga dibaca oleh asisten AI pengodean). Ringkasnya:
+1. `git clone https://github.com/YOGASUAMIHATSUNEMIKU/EngLecture-Buddy`, lalu `npm install` dan `npm test` sampai hijau.
+2. `git checkout -b jenis/nama-singkat` untuk tiap pekerjaan; jangan mendorong langsung ke `main`.
+3. Setelah selesai: `npm test`, `npm run build`, salin `dist/app.js` dan `dist/app.css` ke root (`cp dist/app.js app.js && cp dist/app.css app.css`), commit, `git push`, buka pull request.
+4. Periksa `git diff` sebelum commit supaya tidak ada bagian berkas yang hilang tanpa sengaja. Pemilik proyek yang merge dan men-deploy ke Cloudflare.
+5. Kunci API dan kode akses tidak pernah ditulis di repo atau dibagikan lewat chat.
 
 ## Tayang di Cloudflare Pages (gratis)
 1. `npx wrangler kv namespace create BUDGET`, tempel id ke `wrangler.toml`.
