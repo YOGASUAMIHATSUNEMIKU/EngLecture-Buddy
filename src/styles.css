@@ -313,6 +313,7 @@ button:not(:disabled):active { transform: none; box-shadow: none; }
   border-left: 1px solid rgba(255,255,255,.8);
   border-top: 1px solid rgba(255,255,255,.8);
 }
+.tour-bubble:not([data-side="below"])::before { display: none; }
 .tour-kicker { color: var(--accent-ink); font-size: .78rem; font-weight: 700; }
 .tour-bubble h3 { margin: 4px 0 6px; }
 .tour-bubble p { margin: 0 0 12px; line-height: 1.55; }
