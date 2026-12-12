@@ -74,6 +74,13 @@ export default function App() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [fileInfo, setFileInfo] = useState<{ name: string; size: number; duration: number } | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
+  // Closing or refreshing the tab while audio is being processed throws the work away, so let the browser ask first.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
   const [quota, setQuota] = useState<Quota | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [seekTo, setSeekTo] = useState<SeekRequest | null>(null);
@@ -148,10 +155,10 @@ export default function App() {
         if (blocked) { const fresh = await getQuota(code!); setQuota(fresh); blocked = quotaBlock(fresh, dur); }
         if (blocked) { setUploadError(blocked); return; }
         setFileInfo({ name: file.name, size: file.size, duration: dur });
-        recordUpload(store());
       }
       segs = await transcribeAudio(file, code!, (d, t) => { setPhase("transcribe"); setProgress({ done: d, total: t }); setStatus(`Memproses audio… ${d}/${t}`); }, undefined, terms, state);
       resumeRef.current = null;
+      recordUpload(store()); // only a finished transcription uses up one of today's uploads; a failure or a refresh does not
       if (!segs.some((s) => !s.unclear)) { setUploadError("Tidak ada ucapan yang bisa dikenali. Coba audio lain."); segs = null; return; }
       setFileName(file.name.replace(/\.[^.]+$/, ""));
       setMessages([]); setPoints([]); resetCards(); resetSections(); setSaveMsg(null); setSaveErr(null); setTranslateError(null);

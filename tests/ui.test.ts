@@ -284,6 +284,43 @@ describe("UI", () => {
     await page.close();
   });
 
+  const uploads = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("englecture:uploads") ?? "null")?.count ?? 0);
+
+  it("does not use up a daily upload when the transcription fails", async () => {
+    const page = await open({ transcribe: () => j({ error: "gagal" }, 500) });
+    await login(page);
+    await upload(page);
+    await page.getByRole("alert").first().waitFor();
+    assert.equal(await uploads(page), 0);
+    await page.close();
+  });
+
+  it("counts one daily upload once the transcription succeeded", async () => {
+    const page = await open();
+    await login(page);
+    await upload(page);
+    await page.getByTestId("session-card").waitFor();
+    assert.equal(await uploads(page), 1);
+    await page.close();
+  });
+
+  it("asks before the tab is closed or refreshed while audio is being processed, and not otherwise", async () => {
+    const page = await open();
+    const closing = () => page.evaluate(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+    await login(page);
+    assert.equal(await closing(), false);
+    let release!: () => void;
+    const hold = new Promise<void>((r) => { release = r; });
+    await page.route("**/api/transcribe", async (r) => { await hold; r.fulfill(j({ segments: [{ start: 1, end: 3, text: "Hello class.", noSpeechProb: 0.01, avgLogprob: -0.2 }] })); });
+    await upload(page);
+    await page.getByText(/Memproses audio/).waitFor();
+    assert.equal(await closing(), true);
+    release();
+    await page.getByTestId("session-card").waitFor();
+    assert.equal(await closing(), false);
+    await page.close();
+  });
+
   it("shows an Indonesian message, not raw English, when the audio cannot be decoded (review: Critical 2)", async () => {
     const page = await open();
     await login(page);
@@ -1598,6 +1635,40 @@ describe("UI guide", () => {
     assert.equal(await page.getByRole("dialog").count(), 0);
     await page.close();
   });
+
+  for (const width of [1280, 390]) {
+    it(`keeps the tour bubble off the highlighted element at ${width}px (landing and results)`, async () => {
+      const page = await open({ width });
+      const check = async (label: string) => {
+        await page.locator(".topbar").getByRole("button", { name: "Panduan" }).click();
+        const bubble = page.locator(".tour-bubble");
+        await bubble.waitFor();
+        const next = page.getByRole("button", { name: /^(Lanjut|Selesai)$/ });
+        for (let i = 0; i < 12; i++) {
+          await page.waitForTimeout(700); // scrolling and placing settle
+          const target = page.locator(".tour-target");
+          if (await target.count()) {
+            const t = (await target.first().boundingBox())!, b = (await bubble.boundingBox())!;
+            const vh = page.viewportSize()!.height;
+            const top = Math.max(t.y, 0), bottom = Math.min(t.y + t.height, vh);
+            const overlap = Math.min(t.x + t.width, b.x + b.width) > Math.max(t.x, b.x) && Math.min(bottom, b.y + b.height) > Math.max(top, b.y);
+            // the part of the element that is on screen must not sit under the bubble; a taller-than-screen element keeps its beginning visible instead
+            const tall = t.height > vh - b.height - 48;
+            assert.ok(!overlap || tall, `${label} step ${i + 1}: bubble covers the target`);
+            if (tall) assert.ok(t.y >= -2 && t.y < vh - b.height, `${label} step ${i + 1}: top of the tall target is not visible`);
+          }
+          if (await page.getByRole("button", { name: "Selesai" }).count()) { await next.click(); break; }
+          await next.click();
+        }
+      };
+      await login(page);
+      await check("landing");
+      await upload(page);
+      await page.getByTestId("session-card").waitFor();
+      await check("results");
+      await page.close();
+    });
+  }
 
   it("highlights each target and moves through the tour with the bubble", async () => {
     const page = await open();
