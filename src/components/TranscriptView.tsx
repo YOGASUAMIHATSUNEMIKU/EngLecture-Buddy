@@ -12,7 +12,7 @@ function Highlight({ text, glossary }: { text: string; glossary: string[] }) {
   return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="term">{part}</mark> : part))}</>;
 }
 
-export function TranscriptView(p: { segments: Segment[]; glossary: string[]; activeIdx: number | null; onSeek: (sec: number) => void; onEdit: (idx: number, text: string) => void }) {
+export function TranscriptView(p: { segments: Segment[]; glossary: string[]; activeIdx: number | null; hasAudio: boolean; onSeek: (sec: number) => void; onEdit: (idx: number, text: string) => void }) {
   const [editing, setEditing] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const shown = filterSegments(p.segments, query);
@@ -24,6 +24,7 @@ export function TranscriptView(p: { segments: Segment[]; glossary: string[]; act
     <section className={`card${full ? " panel-full" : ""}`} data-testid="panel-transcript" ref={panelRef} {...dialogProps(full, "transcript-title")}>
       <PanelHead id="transcript-title" name="Transkrip Dua Bahasa" full={full} toggleRef={toggleRef} onToggle={() => setFull((v) => !v)} />
       <p className="hint">Periksa terjemahan sebelum melanjutkan</p>
+      {p.hasAudio && <p className="hint">Tekan angka menit di kiri (mis. [00:12]) untuk memutar audio dari bagian itu.</p>}
       <input data-autofocus type="search" className="search" placeholder="Cari istilah teknis…" aria-label="Cari di transkrip" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="rows">
         <div className="row head"><span>Menit</span><span>Teks Inggris</span><span>Terjemahan Indonesia</span></div>

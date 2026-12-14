@@ -32,6 +32,8 @@ export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
   return new Blob([buf], { type: "audio/wav" });
 }
 
+export const AUDIO_OPEN_ERROR = "Audio ini tidak bisa dibuka oleh browser. Mungkin berkasnya rusak atau memakai format yang belum didukung. Coba ubah ke .mp3 atau .wav, lalu unggah lagi.";
+export const AUDIO_DECODE_ERROR = "Audio ini tidak bisa diproses di perangkat Anda. Kemungkinan rekamannya terlalu panjang atau besar untuk memori perangkat. Coba potong menjadi bagian yang lebih pendek (±10–15 menit) atau ubah ke .mp3, lalu unggah lagi. Bila tetap gagal, buka Panduan lalu tekan \"Salin info masalah\" dan kirim ke ketua kelas.";
 export const AUDIO_FORMAT_ERROR = "Format harus .mp3, .wav, .m4a, atau .mp4.";
 export const AUDIO_ACCEPT = ".mp3,.wav,.m4a,.mp4";
 export const isAcceptedAudio = (name: string) => /\.(mp3|wav|m4a|mp4)$/i.test(name);
@@ -52,13 +54,13 @@ export function getDurationSeconds(file: File): Promise<number> {
     const el = new Audio();
     el.preload = "metadata";
     el.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(el.duration); };
-    el.onerror = () => { URL.revokeObjectURL(url); reject(new ApiError("Audio tidak bisa dibaca. Coba file .mp3 atau .wav lain.", 0)); };
+    el.onerror = () => { URL.revokeObjectURL(url); reject(new ApiError(AUDIO_OPEN_ERROR, 0)); };
     el.src = url;
   });
 }
 
 export async function splitToWavChunks(file: File, chunkSeconds: number): Promise<Chunk[]> {
-  const unreadable = () => new ApiError("Audio tidak bisa dibaca atau terlalu berat untuk perangkat ini. Coba file .mp3 yang lebih pendek.", 0);
+  const unreadable = () => new ApiError(AUDIO_DECODE_ERROR, 0);
   let decoded: AudioBuffer;
   try {
     // 16 kHz saat dekode: buffer hasil ±3x lebih kecil daripada 48 kHz.

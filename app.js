@@ -21902,6 +21902,7 @@
               ),
               /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "eye", "aria-label": show ? "Sembunyikan kode" : "Tampilkan kode", "aria-pressed": show, onClick: () => setShow((v) => !v), children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Eye, { off: show }) })
             ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "hint", children: "Kode akses diberikan oleh ketua kelas atau dosen." }),
             /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { className: "primary", type: "submit", disabled: busy, "data-tour": "login-button", children: busy ? "Memeriksa\u2026" : "Masuk" })
           ]
         }
@@ -22611,6 +22612,7 @@
     return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("section", { className: `card${full ? " panel-full" : ""}`, "data-testid": "panel-transcript", ref: panelRef, ...dialogProps(full, "transcript-title"), children: [
       /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(PanelHead, { id: "transcript-title", name: "Transkrip Dua Bahasa", full, toggleRef, onToggle: () => setFull((v) => !v) }),
       /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("p", { className: "hint", children: "Periksa terjemahan sebelum melanjutkan" }),
+      p.hasAudio && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("p", { className: "hint", children: "Tekan angka menit di kiri (mis. [00:12]) untuk memutar audio dari bagian itu." }),
       /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("input", { "data-autofocus": true, type: "search", className: "search", placeholder: "Cari istilah teknis\u2026", "aria-label": "Cari di transkrip", value: query2, onChange: (e) => setQuery(e.target.value) }),
       /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "rows", children: [
         /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "row head", children: [
@@ -22730,6 +22732,8 @@
     samples.forEach((s, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true));
     return new Blob([buf], { type: "audio/wav" });
   }
+  var AUDIO_OPEN_ERROR = "Audio ini tidak bisa dibuka oleh browser. Mungkin berkasnya rusak atau memakai format yang belum didukung. Coba ubah ke .mp3 atau .wav, lalu unggah lagi.";
+  var AUDIO_DECODE_ERROR = 'Audio ini tidak bisa diproses di perangkat Anda. Kemungkinan rekamannya terlalu panjang atau besar untuk memori perangkat. Coba potong menjadi bagian yang lebih pendek (\xB110\u201315 menit) atau ubah ke .mp3, lalu unggah lagi. Bila tetap gagal, buka Panduan lalu tekan "Salin info masalah" dan kirim ke ketua kelas.';
   var AUDIO_FORMAT_ERROR = "Format harus .mp3, .wav, .m4a, atau .mp4.";
   var AUDIO_ACCEPT = ".mp3,.wav,.m4a,.mp4";
   var isAcceptedAudio = (name) => /\.(mp3|wav|m4a|mp4)$/i.test(name);
@@ -22751,13 +22755,13 @@
       };
       el.onerror = () => {
         URL.revokeObjectURL(url);
-        reject(new ApiError("Audio tidak bisa dibaca. Coba file .mp3 atau .wav lain.", 0));
+        reject(new ApiError(AUDIO_OPEN_ERROR, 0));
       };
       el.src = url;
     });
   }
   async function splitToWavChunks(file, chunkSeconds) {
-    const unreadable = () => new ApiError("Audio tidak bisa dibaca atau terlalu berat untuk perangkat ini. Coba file .mp3 yang lebih pendek.", 0);
+    const unreadable = () => new ApiError(AUDIO_DECODE_ERROR, 0);
     let decoded;
     try {
       const ctx = new AudioContext({ sampleRate: 16e3 });
@@ -22812,7 +22816,9 @@
           /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("svg", { width: "40", height: "40", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("path", { d: "M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" }) }),
           /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("strong", { children: "Seret rekaman kuliah ke sini" }),
           /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "hint", children: "atau" }),
-          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("label", { className: "upload", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("label", { className: "upload", onClick: () => {
+            if (!p.consent && !p.busy) p.onError("Centang kotak persetujuan dulu sebelum memilih audio.");
+          }, children: [
             "Pilih Berkas dari Komputer",
             /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
               "input",
@@ -22833,7 +22839,8 @@
             "Format .mp3/.wav/.m4a/.mp4, maks. ",
             MAX_AUDIO_SECONDS / 60,
             " menit dan 60 MB"
-          ] })
+          ] }),
+          !p.consent && /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { className: "hint", "data-testid": "consent-hint", children: "Centang kotak izin di atas dulu supaya tombol ini dan Rekam Langsung aktif." })
         ]
       }
     );
@@ -23408,7 +23415,7 @@ th{background:#e8eefc}td:first-child{white-space:nowrap;width:56px}tr{page-break
   }
 
   // src/lib/report.ts
-  var APP_BUILD = true ? "2026-12-12 15:55 UTC" : "dev";
+  var APP_BUILD = true ? "2026-12-14 03:17 UTC" : "dev";
   var PHASE = { idle: "menunggu", read: "membaca audio", transcribe: "transkripsi", translate: "terjemahan" };
   var cut = (s, n) => s.length > n ? s.slice(0, n) : s;
   function buildReport(i) {
@@ -23490,6 +23497,22 @@ ${errors.join("\n")}` : "Pesan kesalahan: tidak ada");
       saveTheme(next);
     };
     return [theme, toggle];
+  }
+
+  // src/lib/firstRun.ts
+  var TOUR_SEEN_KEY = "englecture:tour-seen";
+  function isFirstVisit(store2) {
+    try {
+      return store2 !== null && store2.getItem(TOUR_SEEN_KEY) === null;
+    } catch {
+      return false;
+    }
+  }
+  function markTourSeen(store2) {
+    try {
+      store2?.setItem(TOUR_SEEN_KEY, "1");
+    } catch {
+    }
   }
 
   // src/components/ProcessCard.tsx
@@ -23705,6 +23728,7 @@ ${s.idn}` : ""}`
     }
   };
   var CODE_KEY = "englecture:code";
+  var TOUR_DELAY_MS = 700;
   var readCode = () => {
     try {
       return sessionStorage.getItem(CODE_KEY);
@@ -23830,6 +23854,12 @@ ${s.idn}` : ""}`
       setQuota(check.quota);
       writeCode(c);
       setCode(c);
+      if (isFirstVisit(store())) {
+        window.setTimeout(() => {
+          markTourSeen(store());
+          setTourOpen(true);
+        }, TOUR_DELAY_MS);
+      }
     };
     const onApiError = (e, setLocal) => {
       if (e instanceof ApiError && e.status === 401) {
@@ -24181,6 +24211,7 @@ ${s.idn}` : ""}`
             TranscriptView,
             {
               segments,
+              hasAudio: audioUrl !== null,
               glossary: terms,
               activeIdx,
               onSeek: jump,

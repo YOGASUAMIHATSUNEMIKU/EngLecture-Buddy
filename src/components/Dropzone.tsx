@@ -26,7 +26,7 @@ export function Dropzone(p: { consent: boolean; busy: boolean; onFile: (f: File)
       </svg>
       <strong>Seret rekaman kuliah ke sini</strong>
       <span className="hint">atau</span>
-      <label className="upload">
+      <label className="upload" onClick={() => { if (!p.consent && !p.busy) p.onError("Centang kotak persetujuan dulu sebelum memilih audio."); }}>
         Pilih Berkas dari Komputer
         <input
           data-testid="file-input"
@@ -37,6 +37,7 @@ export function Dropzone(p: { consent: boolean; busy: boolean; onFile: (f: File)
         />
       </label>
       <span className="hint">Format .mp3/.wav/.m4a/.mp4, maks. {MAX_AUDIO_SECONDS / 60} menit dan 60 MB</span>
+      {!p.consent && <span className="hint" data-testid="consent-hint">Centang kotak izin di atas dulu supaya tombol ini dan Rekam Langsung aktif.</span>}
     </div>
   );
 }

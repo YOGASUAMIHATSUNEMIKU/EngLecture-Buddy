@@ -28,9 +28,11 @@ const wavBuffer = async () => Buffer.from(await encodeWav(new Float32Array(16000
 const j = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 
 type Mocks = { transcribe?: () => any; chat?: (q: string) => any; translate?: (n: number, body: any) => any; quota?: () => any; cards?: () => any; sections?: () => any };
-async function open(opts: { width?: number; colorScheme?: "dark" | "light" } & Mocks = {}): Promise<Page> {
+// A brand-new browser is taken to the interactive guide on entering; every test except the first-visit ones plays a returning user.
+async function open(opts: { width?: number; colorScheme?: "dark" | "light"; firstVisit?: boolean } & Mocks = {}): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: opts.width ?? 1280, height: 900 }, ...(opts.colorScheme ? { colorScheme: opts.colorScheme } : {}) });
   page.setDefaultTimeout(8000);
+  if (!opts.firstVisit) await page.addInitScript(() => { try { localStorage.setItem("englecture:tour-seen", "1"); } catch { /* ignore */ } });
   await page.route("**/api/transcribe", (r) =>
     r.fulfill(opts.transcribe?.() ?? j({ segments: [
       { start: 1, end: 3, text: "Um, hello class.", noSpeechProb: 0.01, avgLogprob: -0.2 },
@@ -317,6 +319,8 @@ describe("UI", () => {
     assert.equal(await closing(), true);
     release();
     await page.getByTestId("session-card").waitFor();
+    // The translation still counts as processing for a moment after the card appears, so wait until the warning stops instead of assuming it already has.
+    await page.waitForFunction(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; });
     assert.equal(await closing(), false);
     await page.close();
   });
@@ -1683,6 +1687,121 @@ describe("UI guide", () => {
     await page.getByText("Langkah 1 dari").waitFor();
     await page.keyboard.press("Escape");
     assert.equal(await page.getByRole("dialog").count(), 0);
+    await page.close();
+  });
+});
+
+describe("UI first visit", () => {
+  const tour = (page: Page) => page.getByRole("dialog", { name: "Panduan langkah demi langkah" });
+  const wrong = () => ({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Kode akses salah." }) });
+
+  it("a new user is taken to the interactive guide right after entering the class", async () => {
+    const page = await open({ firstVisit: true });
+    await login(page);
+    await tour(page).waitFor();
+    await page.getByText("Langkah 1 dari").waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("englecture:tour-seen")), "1");
+    await page.close();
+  });
+
+  it("the spotlight sits exactly on the highlighted element, even though the cards slide in when the class opens", async () => {
+    const page = await open({ firstVisit: true });
+    await login(page);
+    await tour(page).waitFor();
+    await page.waitForTimeout(900); // the entrance animation has finished
+    const t = (await page.locator(".tour-target").first().boundingBox())!;
+    const c = (await page.locator(".tour-cutout").boundingBox())!;
+    assert.ok(Math.abs(c.x + 7 - t.x) <= 2 && Math.abs(c.y + 7 - t.y) <= 2, `cutout (${c.x},${c.y}) is off the target (${t.x},${t.y})`);
+    await page.close();
+  });
+
+  it("the guide does not come back for someone who has already seen it", async () => {
+    const page = await open({ firstVisit: true });
+    await login(page);
+    await tour(page).waitFor();
+    await page.getByRole("button", { name: "Lewati" }).click();
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await login(page);
+    await page.waitForTimeout(1500);
+    assert.equal(await tour(page).count(), 0);
+    await page.close();
+  });
+
+  it("a wrong code keeps the user at the gate and does not use up the first-visit guide", async () => {
+    const page = await open({ firstVisit: true, quota: wrong });
+    await tryLogin(page, "salah");
+    await page.getByText(/Kode akses salah/).waitFor();
+    await page.waitForTimeout(1500);
+    assert.equal(await tour(page).count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("englecture:tour-seen")), null);
+    await page.close();
+  });
+});
+
+describe("UI hints for first-time users", () => {
+  it("the access screen says where the code comes from", async () => {
+    const page = await open();
+    await page.getByText("Kode akses diberikan oleh ketua kelas atau dosen").waitFor();
+    await page.close();
+  });
+
+  it("while the consent box is empty the upload area says why its buttons are grey, and the hint goes away once ticked", async () => {
+    const page = await open();
+    await login(page);
+    const hint = page.getByTestId("consent-hint");
+    await hint.waitFor();
+    assert.match(await hint.innerText(), /Centang kotak izin/);
+    await page.getByLabel(/Saya punya izin merekam/).check();
+    assert.equal(await hint.count(), 0);
+    await page.close();
+  });
+
+  it("pressing the grey upload button explains what to do instead of doing nothing", async () => {
+    const page = await open();
+    await login(page);
+    await page.locator("label.upload").dispatchEvent("click");
+    await page.getByRole("alert").filter({ hasText: "Centang kotak persetujuan dulu" }).waitFor();
+    await page.close();
+  });
+
+  it("the transcript explains the minute buttons while there is audio to play", async () => {
+    const page = await open();
+    await login(page);
+    await upload(page);
+    await page.getByText("ID:An array is fixed.").waitFor();
+    const hint = page.getByText(/Tekan angka menit/);
+    await hint.waitFor();
+    // The example in the hint must look like the real buttons, or the hint teaches the wrong thing.
+    const example = (await hint.innerText()).match(/\[\d+:\d+\]/)?.[0];
+    const label = (await page.locator("button.min").first().innerText()).trim();
+    assert.ok(example, "the hint gives no example of a minute button");
+    assert.equal(example.replace(/\d/g, "9"), label.replace(/\d/g, "9"), `the hint shows ${example} but the real button reads ${label}`);
+    await page.close();
+  });
+
+  it("a file the browser cannot decode gets a message that says what to try next", async () => {
+    const page = await open();
+    await login(page);
+    await page.addInitScript(() => { AudioContext.prototype.decodeAudioData = () => Promise.reject(new DOMException("boom", "EncodingError")); });
+    await page.reload();
+    await upload(page);
+    const alert = page.getByRole("alert").filter({ hasText: "tidak bisa diproses" });
+    await alert.waitFor();
+    const text = await alert.innerText();
+    for (const part of ["memori", "potong", ".mp3", "Salin info masalah"]) assert.ok(text.includes(part), `missing "${part}" in: ${text}`);
+    await page.close();
+  });
+
+  it("a file the browser cannot even open says it may be damaged and suggests converting it", async () => {
+    const page = await open();
+    await login(page);
+    await page.getByLabel(/Saya punya izin merekam/).check();
+    await page.getByTestId("file-input").setInputFiles({ name: "rusak.m4a", mimeType: "audio/mp4", buffer: Buffer.from("bukan audio") });
+    const alert = page.getByRole("alert").filter({ hasText: "tidak bisa dibuka" });
+    await alert.waitFor();
+    const text = await alert.innerText();
+    for (const part of ["rusak", ".mp3", ".wav"]) assert.ok(text.includes(part), `missing "${part}" in: ${text}`);
     await page.close();
   });
 });

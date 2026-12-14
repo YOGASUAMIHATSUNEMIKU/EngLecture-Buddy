@@ -21,6 +21,7 @@ import { downloadWord, printPdf } from "./lib/exportDoc";
 import { APP_BUILD, buildReport } from "./lib/report";
 import { useTheme } from "./lib/useTheme";
 import { canUpload, recordUpload, resetHint } from "./lib/limits";
+import { isFirstVisit, markTourSeen } from "./lib/firstRun";
 import { formatMinute } from "./lib/format";
 import { ProcessCard } from "./components/ProcessCard";
 import { TipsCard } from "./components/TipsCard";
@@ -31,6 +32,7 @@ import type { Card, KeyPoint, Note, Quota, Section, Segment } from "./lib/types"
 
 const store = (): Storage | null => { try { return localStorage; } catch { return null; } };
 const CODE_KEY = "englecture:code";
+const TOUR_DELAY_MS = 700; // the cards slide in for about half a second; the spotlight is measured after that
 const readCode = () => { try { return sessionStorage.getItem(CODE_KEY); } catch { return null; } };
 const writeCode = (c: string | null) => { try { c ? sessionStorage.setItem(CODE_KEY, c) : sessionStorage.removeItem(CODE_KEY); } catch { /* ignore */ } };
 
@@ -118,6 +120,10 @@ export default function App() {
     if (check.status === "wrong") { setGateError("Kode akses salah. Periksa lagi kode dari ketua kelas."); return; }
     quotaFor.current = c; setQuota(check.quota);
     writeCode(c); setCode(c);
+    // Someone who has never seen the guide is taken to it as soon as the class opens; it is remembered, so it comes only once.
+    if (isFirstVisit(store())) {
+      window.setTimeout(() => { markTourSeen(store()); setTourOpen(true); }, TOUR_DELAY_MS);
+    }
   };
   // A 401 sends the user back to the access-code field with the server's message.
   const onApiError = (e: unknown, setLocal: (m: string) => void) => {
@@ -350,6 +356,7 @@ export default function App() {
           <>
             <TranscriptView
               segments={segments}
+              hasAudio={audioUrl !== null}
               glossary={terms}
               activeIdx={activeIdx}
               onSeek={jump}
