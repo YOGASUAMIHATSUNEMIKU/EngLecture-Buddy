@@ -4,6 +4,7 @@ import { AccessGate } from "./components/AccessGate";
 import { ChatPanel, type ChatMessage } from "./components/ChatPanel";
 import { ConfirmBar } from "./components/ConfirmBar";
 import { GuideDialog } from "./components/GuideDialog";
+import { WelcomeDialog } from "./components/WelcomeDialog";
 import { TourOverlay, type TourStep } from "./components/TourOverlay";
 import type { BackupMessage } from "./components/SavedNotes";
 import { CardsPanel } from "./components/CardsPanel";
@@ -32,7 +33,6 @@ import type { Card, KeyPoint, Note, Quota, Section, Segment } from "./lib/types"
 
 const store = (): Storage | null => { try { return localStorage; } catch { return null; } };
 const CODE_KEY = "englecture:code";
-const TOUR_DELAY_MS = 700; // the cards slide in for about half a second; the spotlight is measured after that
 const readCode = () => { try { return sessionStorage.getItem(CODE_KEY); } catch { return null; } };
 const writeCode = (c: string | null) => { try { c ? sessionStorage.setItem(CODE_KEY, c) : sessionStorage.removeItem(CODE_KEY); } catch { /* ignore */ } };
 
@@ -43,6 +43,7 @@ export default function App() {
   const [gateBusy, setGateBusy] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
   const guideReturn = useRef<HTMLElement | null>(null);
   const quotaFor = useRef<string | null>(null); // code whose quota was already read while entering
   const [consent, setConsent] = useState(false);
@@ -120,10 +121,8 @@ export default function App() {
     if (check.status === "wrong") { setGateError("Kode akses salah. Periksa lagi kode dari ketua kelas."); return; }
     quotaFor.current = c; setQuota(check.quota);
     writeCode(c); setCode(c);
-    // Someone who has never seen the guide is taken to it as soon as the class opens; it is remembered, so it comes only once.
-    if (isFirstVisit(store())) {
-      window.setTimeout(() => { markTourSeen(store()); setTourOpen(true); }, TOUR_DELAY_MS);
-    }
+    // Someone who has never seen the guide is offered it as soon as the class opens (never forced); it is remembered, so the offer comes only once.
+    if (isFirstVisit(store())) { markTourSeen(store()); setWelcomeOpen(true); }
   };
   // A 401 sends the user back to the access-code field with the server's message.
   const onApiError = (e: unknown, setLocal: (m: string) => void) => {
@@ -311,6 +310,7 @@ export default function App() {
     ];
   }, [code, segments]);
   const guide = <GuideDialog open={guideOpen} onClose={() => setGuideOpen(false)} onStartTour={startTour} returnFocusRef={guideReturn} onReport={reportText} />;
+  const welcome = <WelcomeDialog open={welcomeOpen} onSkip={() => setWelcomeOpen(false)} onStart={() => { setWelcomeOpen(false); setTourOpen(true); }} />;
   const tour = <TourOverlay open={tourOpen} steps={tourSteps} onClose={() => setTourOpen(false)} onFullGuide={openFullGuide} />;
 
   if (!code) return <><AccessGate error={gateError} busy={gateBusy} onEnter={enter} onGuide={openFullGuide} theme={theme} onTheme={toggleTheme} />{guide}{tour}</>;
@@ -377,6 +377,7 @@ export default function App() {
       <footer className="footer hint">Suara diproses Groq, teks oleh Google. Rekaman tidak disimpan di server.</footer>
       {guide}
       {tour}
+      {welcome}
     </main>
   );
 }
