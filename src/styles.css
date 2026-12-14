@@ -367,3 +367,11 @@ main.app .card.panel-full[data-testid="panel-chat"] h2::before {
 .rec-meter { height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; }
 .rec-meter span { display: block; height: 100%; background: #10b981; transition: width .2s; }
 .rec-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Welcome offer shown once to a new user (skippable) */
+.welcome-backdrop { position: fixed; inset: 0; z-index: 250; display: grid; place-items: center; padding: 16px; background: var(--overlay); }
+.card.welcome { width: min(440px, 100%); text-align: center; animation: pop .25s ease both; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+.welcome .logo { margin: 0 auto 8px; }
+.welcome h2 { margin: 0 0 8px; justify-content: center; text-align: center; }
+.welcome p { margin: 0 0 8px; line-height: 1.55; }
+.welcome-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }

@@ -1693,21 +1693,49 @@ describe("UI guide", () => {
 
 describe("UI first visit", () => {
   const tour = (page: Page) => page.getByRole("dialog", { name: "Panduan langkah demi langkah" });
+  const welcome = (page: Page) => page.getByRole("dialog", { name: /Selamat datang/ });
   const wrong = () => ({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Kode akses salah." }) });
 
-  it("a new user is taken to the interactive guide right after entering the class", async () => {
+  it("a new user is offered the interactive guide right after entering the class, not forced into it", async () => {
     const page = await open({ firstVisit: true });
     await login(page);
-    await tour(page).waitFor();
-    await page.getByText("Langkah 1 dari").waitFor();
+    await welcome(page).waitFor();
+    assert.equal(await tour(page).count(), 0);
+    await page.getByRole("button", { name: /Mulai panduan/ }).waitFor();
+    await page.getByRole("button", { name: "Lewati dulu" }).waitFor();
     assert.equal(await page.evaluate(() => localStorage.getItem("englecture:tour-seen")), "1");
     await page.close();
   });
 
-  it("the spotlight sits exactly on the highlighted element, even though the cards slide in when the class opens", async () => {
+  it("skipping the offer leaves the app ready to use and opens no guide", async () => {
     const page = await open({ firstVisit: true });
     await login(page);
+    await welcome(page).waitFor();
+    await page.getByRole("button", { name: "Lewati dulu" }).click();
+    await welcome(page).waitFor({ state: "detached" });
+    assert.equal(await tour(page).count(), 0);
+    await page.getByLabel(/Saya punya izin merekam/).check(); // the page behind is not locked
+    await page.close();
+  });
+
+  it("Escape also skips the offer", async () => {
+    const page = await open({ firstVisit: true });
+    await login(page);
+    await welcome(page).waitFor();
+    await page.keyboard.press("Escape");
+    await welcome(page).waitFor({ state: "detached" });
+    assert.equal(await tour(page).count(), 0);
+    await page.close();
+  });
+
+  it("accepting the offer starts the guide, with the spotlight exactly on the highlighted element", async () => {
+    const page = await open({ firstVisit: true });
+    await login(page);
+    await welcome(page).waitFor();
+    await page.getByRole("button", { name: /Mulai panduan/ }).click();
     await tour(page).waitFor();
+    await page.getByText("Langkah 1 dari").waitFor();
+    assert.equal(await welcome(page).count(), 0);
     await page.waitForTimeout(900); // the entrance animation has finished
     const t = (await page.locator(".tour-target").first().boundingBox())!;
     const c = (await page.locator(".tour-cutout").boundingBox())!;
@@ -1715,25 +1743,26 @@ describe("UI first visit", () => {
     await page.close();
   });
 
-  it("the guide does not come back for someone who has already seen it", async () => {
+  it("the offer does not come back for someone who has already seen it", async () => {
     const page = await open({ firstVisit: true });
     await login(page);
-    await tour(page).waitFor();
-    await page.getByRole("button", { name: "Lewati" }).click();
+    await welcome(page).waitFor();
+    await page.getByRole("button", { name: "Lewati dulu" }).click();
     await page.evaluate(() => sessionStorage.clear());
     await page.reload();
     await login(page);
     await page.waitForTimeout(1500);
+    assert.equal(await welcome(page).count(), 0);
     assert.equal(await tour(page).count(), 0);
     await page.close();
   });
 
-  it("a wrong code keeps the user at the gate and does not use up the first-visit guide", async () => {
+  it("a wrong code keeps the user at the gate and does not use up the offer", async () => {
     const page = await open({ firstVisit: true, quota: wrong });
     await tryLogin(page, "salah");
     await page.getByText(/Kode akses salah/).waitFor();
     await page.waitForTimeout(1500);
-    assert.equal(await tour(page).count(), 0);
+    assert.equal(await welcome(page).count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem("englecture:tour-seen")), null);
     await page.close();
   });
