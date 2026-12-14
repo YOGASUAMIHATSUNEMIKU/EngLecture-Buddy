@@ -53,6 +53,7 @@ export function AccessGate({ error, busy, onEnter, onGuide, theme, onTheme }: { 
             <Eye off={show} />
           </button>
         </div>
+        <p className="hint">Kode akses diberikan oleh ketua kelas atau dosen.</p>
         <button className="primary" type="submit" disabled={busy} data-tour="login-button">{busy ? "Memeriksa…" : "Masuk"}</button>
       </form>
       </div>
